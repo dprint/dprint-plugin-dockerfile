@@ -71,6 +71,8 @@ pub(crate) fn config_to_print_options(text: &str, config: &Configuration) -> Pri
     max_width: config.line_width,
     use_tabs: false,
     new_line_text: resolve_new_line_kind(text, config.new_line_kind),
+    // the formatted text is usually about as long as the text
+    output_capacity: text.len() + text.len() / 16,
   }
 }
 
