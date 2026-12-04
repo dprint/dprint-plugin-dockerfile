@@ -567,8 +567,8 @@ fn gen_breakable_string<'a>(node: &'a BreakableString<'a>, context: &mut Context
     if matches!(component, BreakableStringComponent::Comment(_)) {
       let indentation = dedent(comment_indentation(node.components, i), context.dedent_width);
       if !indentation.is_empty() {
-        // via gen_from_raw_string so a tab indent becomes a Tab signal
-        items.extend(gen_from_raw_string(context.arena, indentation));
+        // via gen_text so a tab indent becomes a Tab signal
+        items.extend(gen_text(context.arena, indentation));
       }
     }
     items.extend(gen_node(component.into(), context));
@@ -634,7 +634,7 @@ fn gen_string<'a>(node: &'a SpannedString<'a>, context: &mut Context<'a>) -> Pri
   let mut items = PrintItems::new(context.arena);
   if context.gen_string_content {
     // don't trim this because it's the content
-    items.extend(gen_from_raw_string(context.arena, node.content));
+    items.extend(gen_text(context.arena, node.content));
     return items;
   }
 
@@ -664,10 +664,10 @@ fn gen_string<'a>(node: &'a SpannedString<'a>, context: &mut Context<'a>) -> Pri
     // the line-continuation marker), so drop it; inside a quote it is part of
     // the string and must be kept
     let text = if context.shell_quote.is_none() { collapsed.trim_end() } else { collapsed };
-    items.extend(gen_from_raw_string(context.arena, text));
+    items.extend(gen_text(context.arena, text));
   } else {
     let text = if should_trim { raw.trim() } else { raw.trim_end() };
-    items.extend(gen_from_raw_string(context.arena, text));
+    items.extend(gen_text(context.arena, text));
   }
   items
 }
@@ -805,7 +805,20 @@ fn gen_comment_text<'a>(arena: &'a Arena, text: &'a str) -> PrintItems<'a> {
   } else {
     bumpalo::format!(in arena.bump(), "#{} {}", comment_chars, end_text).into_bump_str()
   };
-  // via gen_from_raw_string so an interior tab becomes a Tab signal rather than
-  // a raw tab (which the printer rejects)
-  gen_from_raw_string(arena, comment)
+  // via gen_text so an interior tab becomes a Tab signal rather than a raw tab
+  // (which the printer rejects)
+  gen_text(arena, comment)
+}
+
+/// Generates the text like `gen_from_raw_string`, but without splitting it into
+/// lines and on tabs when it has neither, which is most of the time.
+fn gen_text<'a>(arena: &'a Arena, text: &'a str) -> PrintItems<'a> {
+  if memchr::memchr2(b'\n', b'\t', text.as_bytes()).is_some() {
+    return gen_from_raw_string(arena, text);
+  }
+  let mut items = PrintItems::new(arena);
+  if !text.is_empty() {
+    items.push_str_runtime_width_computed(text);
+  }
+  items
 }
