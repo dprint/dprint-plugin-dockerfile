@@ -12,12 +12,12 @@ use crate::error::FormatError;
 use crate::format_text::config_to_print_options;
 use crate::format_text::format_file;
 use crate::format_text::format_text;
-use crate::format_text::is_same_text;
 use crate::format_text::parse_node;
 use crate::format_text::strip_bom;
 use crate::generation::Node;
 use crate::generation::generate_nodes;
 use crate::generation::top_level_nodes;
+use dprint_core::plugins::is_same_text;
 
 /// Formats only the part of the text within the provided byte range.
 ///
