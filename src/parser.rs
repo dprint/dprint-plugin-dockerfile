@@ -1076,10 +1076,16 @@ fn empty_line(s: &str) -> Option<&str> {
 
 /// `any_content`: consumes characters until a newline or line continuation.
 fn take_any_content(s: &str, escape: char) -> (&str, &str) {
-  for (i, c) in s.char_indices() {
-    if is_newline_char(c) || (c == escape && line_continuation(&s[i..], escape).is_some()) {
+  // the escape character is ascii, so this jumps between the bytes that could end
+  // the content instead of going through it char by char
+  let bytes = s.as_bytes();
+  let mut start = 0;
+  while let Some(pos) = memchr::memchr3(b'\n', b'\r', escape as u8, &bytes[start..]) {
+    let i = start + pos;
+    if bytes[i] != escape as u8 || line_continuation(&s[i..], escape).is_some() {
       return (&s[i..], &s[..i]);
     }
+    start = i + 1;
   }
   ("", s)
 }
