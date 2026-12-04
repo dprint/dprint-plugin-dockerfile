@@ -34,8 +34,8 @@ fn test_specs() {
         ensure_no_diagnostics(&config_result.diagnostics);
 
         match range {
-          Some(range) => format_text_range(file_path, file_text, range, &config_result.config),
-          None => format_text(file_path, file_text, &config_result.config),
+          Some(range) => format_text_range(file_path, file_text, range, &config_result.config, &ArenaPool::new()),
+          None => format_text(file_path, file_text, &config_result.config, &ArenaPool::new()),
         }
         .map_err(Into::into)
       })

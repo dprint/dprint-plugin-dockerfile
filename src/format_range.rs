@@ -10,9 +10,8 @@ use crate::ast::Dockerfile;
 use crate::configuration::Configuration;
 use crate::error::FormatError;
 use crate::format_text::config_to_print_options;
-use crate::format_text::create_arena;
 use crate::format_text::format_file;
-use crate::format_text::format_text_with_arena_pool;
+use crate::format_text::format_text;
 use crate::format_text::is_same_text;
 use crate::format_text::parse_node;
 use crate::format_text::strip_bom;
@@ -28,18 +27,16 @@ use crate::generation::top_level_nodes;
 /// or comment to the last formats the whole file, as does any range in a file
 /// with a lone carriage return, and one that only touches blank lines formats
 /// nothing.
-pub fn format_text_range(file_path: &Path, text: &str, range: Range<usize>, config: &Configuration) -> Result<Option<String>, FormatError> {
-  format_text_range_with_arena_pool(file_path, text, range, config, None)
-}
-
-/// Formats the range, creating the arena from the pool when one is provided so
-/// its memory is reused between formats.
-pub(crate) fn format_text_range_with_arena_pool(
+///
+/// The arena the file is formatted in is taken from `arena_pool`, which keeps
+/// its memory for the next format. Reuse the same pool between files, since
+/// that's faster than allocating the memory again each time.
+pub fn format_text_range(
   file_path: &Path,
   text: &str,
   range: Range<usize>,
   config: &Configuration,
-  arena_pool: Option<&ArenaPool>,
+  arena_pool: &ArenaPool,
 ) -> Result<Option<String>, FormatError> {
   let body = strip_bom(text);
   let bom_len = text.len() - body.len();
@@ -50,11 +47,11 @@ pub(crate) fn format_text_range_with_arena_pool(
   // for the line lookups here, which is rare enough to leave to formatting the
   // whole file
   if range == (0..body.len()) || has_lone_carriage_return(body) {
-    return format_text_with_arena_pool(file_path, text, config, arena_pool);
+    return format_text(file_path, text, config, arena_pool);
   }
 
   // the parsed file and the print items share the arena
-  let arena = create_arena(arena_pool);
+  let arena = arena_pool.create_arena();
   let file = parse_node(body, arena.bump())?;
   let nodes = top_level_nodes(&arena, &file, body);
   let indexes = match find_target(nodes, &file, &range) {
@@ -147,7 +144,6 @@ fn has_lone_carriage_return(text: &str) -> bool {
 mod test {
   use super::*;
   use crate::configuration::ConfigurationBuilder;
-  use crate::format_text::format_text;
 
   #[test]
   fn keeps_bom_outside_range() {
@@ -173,14 +169,17 @@ mod test {
   fn formats_whole_file_with_lone_carriage_returns() {
     let config = ConfigurationBuilder::new().build();
     let text = "FROM   a\rRUN   b\nRUN   c\n";
-    assert_eq!(format_b(&config, text), format_text(Path::new("Dockerfile"), text, &config).unwrap());
+    assert_eq!(
+      format_b(&config, text),
+      format_text(Path::new("Dockerfile"), text, &config, &ArenaPool::new()).unwrap()
+    );
   }
 
   #[test]
   fn clamps_range_past_end_of_file() {
     let config = ConfigurationBuilder::new().build();
     let text = "FROM   a\nRUN   b\n";
-    let output = format_text_range(Path::new("Dockerfile"), text, text.find("RUN").unwrap()..100, &config).unwrap();
+    let output = format_text_range(Path::new("Dockerfile"), text, text.find("RUN").unwrap()..100, &config, &ArenaPool::new()).unwrap();
     assert_eq!(output.as_deref(), Some("FROM   a\nRUN b\n"));
   }
 
@@ -200,7 +199,7 @@ mod test {
     let config = ConfigurationBuilder::new().build();
     let text = "FROM   a\r\nRUN   b\r\n\r\n\r\nRUN   c\r\nRUN   d\r\n";
     let range = text.find('b').unwrap()..text.find('c').unwrap();
-    let output = format_text_range(Path::new("Dockerfile"), text, range, &config).unwrap();
+    let output = format_text_range(Path::new("Dockerfile"), text, range, &config, &ArenaPool::new()).unwrap();
     assert_eq!(output.as_deref(), Some("FROM   a\r\nRUN b\r\n\r\nRUN c\r\nRUN   d\r\n"));
 
     let output = format_b(&config, "FROM   a\r\nRUN   <<EOF\r\necho   b\r\nEOF\r\nRUN   c\r\n");
@@ -236,7 +235,7 @@ mod test {
     assert_eq!(format(&config, text, 0..3).as_deref(), Some("\u{FEFF}FROM a\nRUN   b\nRUN   c\n"));
     assert_eq!(format(&config, text, 1..1).as_deref(), Some("\u{FEFF}FROM a\nRUN   b\nRUN   c\n"));
     // everything, with and without the bom
-    let formatted_file = format_text(Path::new("Dockerfile"), text, &config).unwrap();
+    let formatted_file = format_text(Path::new("Dockerfile"), text, &config, &ArenaPool::new()).unwrap();
     assert_eq!(format(&config, text, 0..text.len()), formatted_file);
     assert_eq!(format(&config, text, 3..text.len()), formatted_file);
     assert_eq!(format(&config, text, 4..text.len() - 2), formatted_file);
@@ -286,11 +285,11 @@ mod test {
   }
 
   fn format(config: &Configuration, text: &str, range: Range<usize>) -> Option<String> {
-    format_text_range(Path::new("Dockerfile"), text, range, config).unwrap()
+    format_text_range(Path::new("Dockerfile"), text, range, config, &ArenaPool::new()).unwrap()
   }
 
   fn format_b(config: &Configuration, text: &str) -> Option<String> {
     let start = text.find('b').unwrap();
-    format_text_range(Path::new("Dockerfile"), text, start..start + 1, config).unwrap()
+    format_text_range(Path::new("Dockerfile"), text, start..start + 1, config, &ArenaPool::new()).unwrap()
   }
 }
