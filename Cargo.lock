@@ -145,6 +145,7 @@ dependencies = [
  "dprint-core",
  "dprint-core-macros",
  "dprint-development",
+ "memchr",
  "monch",
  "serde",
  "serde_json",

@@ -799,6 +799,11 @@ impl<'a> Parser<'a> {
   /// `rest` is positioned at the newline ending the instruction's first line.
   fn maybe_consume_heredocs(&self, instruction: Instruction<'a>, rest: &'a str) -> (&'a str, Instruction<'a>) {
     let first_line = &self.base[instruction.span().start..self.off(rest)];
+    // most instructions have no heredoc, so skip splitting them into tokens when
+    // there's no `<<` in them
+    if memchr::memmem::find(first_line.as_bytes(), b"<<").is_none() {
+      return (rest, instruction);
+    }
     let delimiters = find_heredoc_delimiters(self.bump, first_line);
     if delimiters.is_empty() {
       return (rest, instruction);
