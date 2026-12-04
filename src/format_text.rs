@@ -10,26 +10,20 @@ use crate::configuration::Configuration;
 use crate::error::FormatError;
 use crate::generation::generate;
 
-pub fn format_text(file_path: &Path, text: &str, config: &Configuration) -> Result<Option<String>, FormatError> {
-  format_text_with_arena_pool(file_path, text, config, None)
-}
-
-/// Formats the text, creating the arena from the pool when one is provided so
-/// its memory is reused between formats.
-pub(crate) fn format_text_with_arena_pool(
-  _file_path: &Path,
-  text: &str,
-  config: &Configuration,
-  arena_pool: Option<&ArenaPool>,
-) -> Result<Option<String>, FormatError> {
+/// Formats the text, returning `None` when it's already formatted.
+///
+/// The arena the file is formatted in is taken from `arena_pool`, which keeps
+/// its memory for the next format. Reuse the same pool between files, since
+/// that's faster than allocating the memory again each time.
+pub fn format_text(_file_path: &Path, text: &str, config: &Configuration, arena_pool: &ArenaPool) -> Result<Option<String>, FormatError> {
   let result = format_inner(text, config, arena_pool)?;
   if is_same_text(&result, text) { Ok(None) } else { Ok(Some(result)) }
 }
 
-fn format_inner(text: &str, config: &Configuration, arena_pool: Option<&ArenaPool>) -> Result<String, FormatError> {
+fn format_inner(text: &str, config: &Configuration, arena_pool: &ArenaPool) -> Result<String, FormatError> {
   let text = strip_bom(text);
   // the parsed file and the print items share the arena
-  let arena = create_arena(arena_pool);
+  let arena = arena_pool.create_arena();
   let file = parse_node(text, arena.bump())?;
 
   Ok(format_file(&arena, &file, text, config))
@@ -56,13 +50,6 @@ pub(crate) fn parse_node<'a>(text: &'a str, bump: &'a Bump) -> Result<Dockerfile
 
 pub(crate) fn strip_bom(text: &str) -> &str {
   text.strip_prefix("\u{FEFF}").unwrap_or(text)
-}
-
-pub(crate) fn create_arena(arena_pool: Option<&ArenaPool>) -> Arena {
-  match arena_pool {
-    Some(arena_pool) => arena_pool.create_arena(),
-    None => Arena::new(),
-  }
 }
 
 pub(crate) fn config_to_print_options(text: &str, config: &Configuration) -> PrintOptions {
@@ -125,6 +112,7 @@ mod test {
         &std::path::PathBuf::from("test.dockerfile"),
         input_text,
         &crate::configuration::ConfigurationBuilder::new().build(),
+        &ArenaPool::new(),
       )
       .unwrap()
       .unwrap();
@@ -164,7 +152,7 @@ mod test {
 
   /// Formats the text, resolving the "already formatted" result to the input.
   fn format_with(text: &str, builder: &mut crate::configuration::ConfigurationBuilder) -> String {
-    format_text(&std::path::PathBuf::from("Dockerfile"), text, &builder.build())
+    format_text(&std::path::PathBuf::from("Dockerfile"), text, &builder.build(), &ArenaPool::new())
       .unwrap()
       .unwrap_or_else(|| text.to_string())
   }
@@ -177,6 +165,7 @@ mod test {
       &std::path::PathBuf::from("Dockerfile"),
       "# a\tb\nFROM x\n",
       &crate::configuration::ConfigurationBuilder::new().build(),
+      &ArenaPool::new(),
     );
     assert!(result.is_ok());
   }

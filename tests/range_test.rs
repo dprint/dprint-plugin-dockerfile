@@ -50,7 +50,7 @@ fn test_ranges_of_specs() {
         // most ranges of a text give the same result
         let mut checked_results = HashSet::new();
         for range in ranges(&text) {
-          let Some(result) = format_text_range(path, &text, range.clone(), config).unwrap() else {
+          let Some(result) = format_text_range(path, &text, range.clone(), config, &ArenaPool::new()).unwrap() else {
             continue;
           };
           if !checked_results.insert(result.clone()) {
@@ -129,7 +129,7 @@ fn ranges(text: &str) -> Vec<Range<usize>> {
 }
 
 fn format_file(path: &Path, text: &str, config: &Configuration) -> String {
-  format_text(path, text, config).unwrap().unwrap_or_else(|| text.to_string())
+  format_text(path, text, config, &ArenaPool::new()).unwrap().unwrap_or_else(|| text.to_string())
 }
 
 fn normalize_new_lines(text: &str) -> String {
