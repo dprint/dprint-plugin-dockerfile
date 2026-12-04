@@ -73,6 +73,7 @@ pub(crate) fn format_text_range_with_arena_pool(
       // keep the file's line endings since changing them is up to formatting
       // the whole file
       new_line_text: resolve_new_line_kind(body, NewLineKind::Auto),
+      output_capacity: replaced.len() + replaced.len() / 16,
       ..config_to_print_options(body, config)
     },
   );
