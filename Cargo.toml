@@ -3,7 +3,6 @@ name = "dprint-plugin-dockerfile"
 version = "0.8.0"
 authors = ["David Sherret <dsherret@gmail.com>"]
 edition = "2024"
-homepage = "https://github.com/dprint/dprint-plugin-dockerfile"
 keywords = ["formatting", "formatter", "docker", "dockerfile"]
 license = "MIT"
 repository = "https://github.com/dprint/dprint-plugin-dockerfile"
