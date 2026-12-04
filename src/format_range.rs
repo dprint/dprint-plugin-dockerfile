@@ -13,6 +13,7 @@ use crate::format_text::config_to_print_options;
 use crate::format_text::create_arena;
 use crate::format_text::format_file;
 use crate::format_text::format_text_with_arena_pool;
+use crate::format_text::is_same_text;
 use crate::format_text::parse_node;
 use crate::format_text::strip_bom;
 use crate::generation::Node;
@@ -59,7 +60,7 @@ pub(crate) fn format_text_range_with_arena_pool(
   let indexes = match find_target(nodes, &file, &range) {
     Target::File => {
       let result = format_file(&arena, &file, body, config);
-      return Ok(if result == text { None } else { Some(result) });
+      return Ok(if is_same_text(&result, text) { None } else { Some(result) });
     }
     Target::Nothing => return Ok(None),
     Target::Nodes(indexes) => indexes,
@@ -77,7 +78,7 @@ pub(crate) fn format_text_range_with_arena_pool(
   );
 
   let result = format!("{}{}{}", &text[..bom_len + replaced.start], formatted, &text[bom_len + replaced.end..]);
-  if result == text { Ok(None) } else { Ok(Some(result)) }
+  if is_same_text(&result, text) { Ok(None) } else { Ok(Some(result)) }
 }
 
 enum Target {
