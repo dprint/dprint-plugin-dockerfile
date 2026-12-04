@@ -109,7 +109,7 @@ fn resolve_stage_bodies(nodes: &[Node], text: &str, config: &Configuration) -> V
 
 fn has_blank_line_between(node: &Node, next_node: &Node, text: &str) -> bool {
   let text_between = &text[node.span().end..next_node.span().start];
-  text_between.chars().filter(|c| *c == '\n').count() > 1
+  memchr::memchr_iter(b'\n', text_between.as_bytes()).nth(1).is_some()
 }
 
 /// The number of spaces a stage's instructions are indented by. The printer

@@ -88,7 +88,7 @@ impl<'a> Dockerfile<'a> {
 fn line_starts<'a>(content: &str, bump: &'a Bump) -> &'a [usize] {
   let mut starts = BumpVec::new_in(bump);
   starts.push(0);
-  starts.extend(content.bytes().enumerate().filter(|(_, b)| *b == b'\n').map(|(i, _)| i + 1));
+  starts.extend(memchr::memchr_iter(b'\n', content.as_bytes()).map(|i| i + 1));
   starts.into_bump_slice()
 }
 
