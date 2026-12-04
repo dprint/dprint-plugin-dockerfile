@@ -127,33 +127,25 @@ pub fn nodes_with_comments<'a>(
 
 pub fn parse_comments<'a>(bump: &'a Bump, text: &'a str, offset: usize) -> BumpVec<'a, SpannedComment<'a>> {
   let mut comments = BumpVec::new_in(bump);
-  let mut char_iterator = text.char_indices();
-  let mut in_start_comment_context = true;
-
-  while let Some((i, c)) = char_iterator.next() {
-    // leading whitespace is supported but discouraged
-    if in_start_comment_context && c.is_whitespace() {
+  let bytes = text.as_bytes();
+  // the end of the last comment, since a `#` within a comment doesn't start another
+  let mut last_end = 0;
+  // most text has few `#`s, so jump between them instead of going through the text char by char
+  for start_index in memchr::memchr_iter(b'#', bytes) {
+    if start_index < last_end {
       continue;
     }
-
-    if in_start_comment_context && matches!(c, '#') {
-      let start_index = i;
-      // include the `#` itself so an empty comment is treated like any other
-      let mut end_index = i + c.len_utf8();
-      for (i, c) in char_iterator.by_ref() {
-        if c == '\n' {
-          break;
-        }
-        end_index = i + c.len_utf8();
-      }
-      comments.push(SpannedComment {
-        span: Span::new(offset + start_index, offset + end_index),
-        content: &text[start_index..end_index],
-      });
-      in_start_comment_context = true;
-    } else {
-      in_start_comment_context = matches!(c, '\n');
+    // a comment starts the line, though leading whitespace is supported but discouraged
+    let line_start = memchr::memrchr(b'\n', &bytes[..start_index]).map(|i| i + 1).unwrap_or(0);
+    if !text[line_start..start_index].chars().all(char::is_whitespace) {
+      continue;
     }
+    let end_index = memchr::memchr(b'\n', &bytes[start_index..]).map(|i| start_index + i).unwrap_or(text.len());
+    comments.push(SpannedComment {
+      span: Span::new(offset + start_index, offset + end_index),
+      content: &text[start_index..end_index],
+    });
+    last_end = end_index;
   }
 
   comments
@@ -189,5 +181,19 @@ impl<'a> From<&'a BreakableStringComponent<'a>> for Node<'a> {
       String(node) => node.into(),
       Comment(node) => node.into(),
     }
+  }
+}
+
+#[cfg(test)]
+mod test {
+  use super::*;
+
+  #[test]
+  fn parses_comments_that_start_lines() {
+    let bump = Bump::new();
+    let text = "  # a # b\r\nRUN x # c\n\u{3000}#d\n#\n${A#b}\n\t# e";
+    let comments = parse_comments(&bump, text, 10);
+    let found = comments.iter().map(|c| (c.span.start, c.span.end, c.content)).collect::<Vec<_>>();
+    assert_eq!(found, vec![(12, 20, "# a # b\r"), (34, 36, "#d"), (37, 38, "#"), (47, 50, "# e")]);
   }
 }
