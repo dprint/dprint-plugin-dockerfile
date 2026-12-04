@@ -18,14 +18,14 @@ See https://dprint.dev/plugins/dockerfile/ for more information.
 
 ## Matched files
 
-By default, this plugin formats files named `Dockerfile` and files with a `.dockerfile` or `.Dockerfile` extension (ex. `app.Dockerfile`).
+By default, this plugin formats files named `Dockerfile` or `Containerfile` (Podman and Buildah), and files with a `.dockerfile`, `.Dockerfile`, `.containerfile` or `.Containerfile` extension (ex. `app.Dockerfile`).
 
-To also format files like `Dockerfile.dev` or `Dockerfile.prod`, add an association to your dprint.json. Associations are added to the default matches, so they don't need to be repeated:
+To also format files like `Dockerfile.dev` or `Containerfile.prod`, add an association to your dprint.json. Associations are added to the default matches, so they don't need to be repeated:
 
 ```jsonc
 {
   "dockerfile": {
-    "associations": ["**/Dockerfile.*"]
+    "associations": ["**/Dockerfile.*", "**/Containerfile.*"]
   }
 }
 ```

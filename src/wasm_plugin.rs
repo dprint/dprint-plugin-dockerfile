@@ -24,9 +24,15 @@ impl SyncPluginHandler<Configuration> for DockerfilePluginHandler {
       config: result.config,
       diagnostics: result.diagnostics,
       file_matching: FileMatchingInfo {
-        // the cli matches extensions case sensitively, so include the common `*.Dockerfile` casing
-        file_extensions: vec!["dockerfile".to_string(), "Dockerfile".to_string()],
-        file_names: vec!["Dockerfile".to_string()],
+        // the cli matches extensions case sensitively, so include the common `*.Dockerfile` casing,
+        // and Containerfiles (Podman and Buildah) use the same syntax
+        file_extensions: vec![
+          "dockerfile".to_string(),
+          "Dockerfile".to_string(),
+          "containerfile".to_string(),
+          "Containerfile".to_string(),
+        ],
+        file_names: vec!["Dockerfile".to_string(), "Containerfile".to_string()],
         additive: false,
       },
     }
