@@ -51,10 +51,48 @@ LABEL one="1" \
       # comment
       two="2"
 
-== should not change copy instructions ==
+== should keep multiple lines for a copy instruction with comments ==
 COPY --chown=1 \
+     # comment
      a.txt \
      /dest/
 
 [expect]
-COPY --chown=1 a.txt /dest/
+COPY --chown=1 \
+     # comment
+     a.txt \
+     /dest/
+
+== should collapse at exactly the line width ==
+ENV AAAAAAAAAAAAAAAAAAAAAA=1 \
+    BBBBBBBBBBBBBBBBBBB=2
+ENV AAAAAAAAAAAAAAAAAAAAAA=1 \
+    BBBBBBBBBBBBBBBBBBBB=2
+
+[expect]
+ENV AAAAAAAAAAAAAAAAAAAAAA=1 BBBBBBBBBBBBBBBBBBB=2
+ENV AAAAAAAAAAAAAAAAAAAAAA=1 \
+    BBBBBBBBBBBBBBBBBBBB=2
+
+== should keep a single value that exceeds the line width split ==
+ENV AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=1 \
+    B=2
+
+[expect]
+ENV AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=1 \
+    B=2
+
+== should collapse an env instruction in onbuild ==
+ONBUILD ENV A=1 \
+    B=2
+
+[expect]
+ONBUILD ENV A=1 B=2
+
+== should collapse a quoted value continued across lines ==
+ENV A="foo \
+bar" \
+    B=2
+
+[expect]
+ENV A="foo bar" B=2

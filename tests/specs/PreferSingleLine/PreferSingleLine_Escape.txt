@@ -1,0 +1,12 @@
+~~ preferSingleLine: true ~~
+== should collapse an env instruction continued with a backtick escape ==
+# escape=`
+ENV A=1 `
+    B=2
+LABEL one="1" `
+      two="2"
+
+[expect]
+# escape=`
+ENV A=1 B=2
+LABEL one="1" two="2"
