@@ -65,6 +65,17 @@
         ]
       }
     },
+    "preferSingleLine": {
+      "description": "Whether to collapse an `ENV` or `LABEL` instruction written across multiple lines onto a single line when it fits within the line width.",
+      "default": false,
+      "type": "boolean",
+      "x-example": {
+        "input": [
+          "ENV NODE_ENV=production \\",
+          "    PORT=8080"
+        ]
+      }
+    },
     "indentStages": {
       "description": "Whether to indent the body of each build stage (the instructions and comments that follow a `FROM`) by `indentWidth` spaces. The indentation is always spaces; `useTabs` is not honored.",
       "default": false,

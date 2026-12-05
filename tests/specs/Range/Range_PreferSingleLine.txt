@@ -1,0 +1,26 @@
+~~ preferSingleLine: true ~~
+== should collapse a touched multi-line env instruction ==
+WORKDIR   /before
+ENV ONE=1 \
+    TWO=[|2|]
+WORKDIR   /after
+
+[expect]
+WORKDIR   /before
+[|ENV ONE=1 TWO=2|]
+WORKDIR   /after
+
+== should not collapse the env instructions that aren't touched ==
+ENV ONE=1 \
+    TWO=2
+LABEL one="1" \
+      two=[|"2"|]
+ENV THREE=3 \
+    FOUR=4
+
+[expect]
+ENV ONE=1 \
+    TWO=2
+[|LABEL one="1" two="2"|]
+ENV THREE=3 \
+    FOUR=4

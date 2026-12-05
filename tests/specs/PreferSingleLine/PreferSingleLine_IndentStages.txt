@@ -1,0 +1,13 @@
+~~ preferSingleLine: true, indentStages: true, lineWidth: 30 ~~
+== should count the stage indent towards the line width ==
+FROM alpine
+ENV AAAAAAAA=1 \
+    BBBBBBBBBBB=2
+ENV AAAAAAAA=1 \
+    BBBBBBBBBBBB=2
+
+[expect]
+FROM alpine
+  ENV AAAAAAAA=1 BBBBBBBBBBB=2
+  ENV AAAAAAAA=1 \
+      BBBBBBBBBBBB=2

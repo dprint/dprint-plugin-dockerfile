@@ -41,6 +41,7 @@ pub fn resolve_config(config: ConfigKeyMap, global_config: &GlobalConfiguration)
       &mut diagnostics,
     ),
     healthcheck_cmd_new_line: get_value(&mut config, "healthcheckCmdNewLine", false, &mut diagnostics),
+    prefer_single_line: get_value(&mut config, "preferSingleLine", false, &mut diagnostics),
     indent_stages: get_value(&mut config, "indentStages", false, &mut diagnostics),
     indent_width: get_value(
       &mut config,

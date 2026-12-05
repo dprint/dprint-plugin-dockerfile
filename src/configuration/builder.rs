@@ -71,6 +71,13 @@ impl ConfigurationBuilder {
     self.insert("healthcheckCmdNewLine", value.into())
   }
 
+  /// Whether to collapse an `ENV` or `LABEL` instruction written across
+  /// multiple lines onto a single line when it fits within the line width.
+  /// Default: `false`
+  pub fn prefer_single_line(&mut self, value: bool) -> &mut Self {
+    self.insert("preferSingleLine", value.into())
+  }
+
   /// Whether to indent the body of each build stage - the instructions and
   /// comments that follow a `FROM` - by `indent_width` spaces. The indentation
   /// is always spaces; `useTabs` is not honored.
@@ -111,11 +118,12 @@ mod tests {
       .new_line_kind(NewLineKind::CarriageReturnLineFeed)
       .line_width(90)
       .healthcheck_cmd_new_line(true)
+      .prefer_single_line(true)
       .indent_stages(true)
       .indent_width(4);
 
     let inner_config = config.get_inner_config();
-    assert_eq!(inner_config.len(), 5);
+    assert_eq!(inner_config.len(), 6);
     let diagnostics = resolve_config(inner_config, &Default::default()).diagnostics;
     assert_eq!(diagnostics.len(), 0);
   }
