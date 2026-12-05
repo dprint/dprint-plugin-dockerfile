@@ -295,7 +295,11 @@ fn gen_multi_line_items<'a>(nodes: BumpVec<'a, Node<'a>>, indent_width: u32, con
   let count = nodes.len();
   let dockerfile = context.dockerfile;
   let line_index = move |node: &Node| dockerfile.line_index(node.span().start);
-  let force_use_new_lines = count > 1 && (line_index(&nodes[0]) < line_index(&nodes[1]) || nodes.iter().any(|node| node.is_comment()));
+  // comments always force new lines; otherwise a break the author wrote after
+  // the first value is kept unless `preferSingleLine` asks to collapse it
+  let has_comment = nodes.iter().any(|node| node.is_comment());
+  let author_broke_line = count > 1 && line_index(&nodes[0]) < line_index(&nodes[1]);
+  let force_use_new_lines = count > 1 && (has_comment || (author_broke_line && !context.config.prefer_single_line));
   let space_continuation = space_continuation(context.escape());
   let arena = context.arena;
 
