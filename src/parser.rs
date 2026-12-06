@@ -655,7 +655,7 @@ impl<'a> Parser<'a> {
         let span = self.span(after_ws, line_end);
         components.push(BreakableStringComponent::Comment(SpannedComment { span, content }));
         // comment_line ~ NEWLINE? — and a comment always continues the string
-        s = strip_newline(line_end).unwrap_or(line_end);
+        s = skip_empty_lines(strip_newline(line_end).unwrap_or(line_end));
         if s.is_empty() {
           break;
         }
@@ -671,7 +671,9 @@ impl<'a> Parser<'a> {
       s = after_content;
       match line_continuation(s, self.escape) {
         Some(rest) => {
-          s = rest;
+          // like BuildKit, empty lines in a continued instruction are skipped
+          // rather than ending it
+          s = skip_empty_lines(rest);
           if s.is_empty() {
             break;
           }
@@ -1124,6 +1126,14 @@ fn comment_line(s: &str) -> Option<&str> {
 /// `empty_line` = `ws* ~ NEWLINE`.
 fn empty_line(s: &str) -> Option<&str> {
   strip_newline(skip_ws(s))
+}
+
+/// Skips any number of empty or whitespace-only lines.
+fn skip_empty_lines(mut s: &str) -> &str {
+  while let Some(rest) = empty_line(s) {
+    s = rest;
+  }
+  s
 }
 
 /// `any_content`: consumes characters until a newline or line continuation.

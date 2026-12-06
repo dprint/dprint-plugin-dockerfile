@@ -45,3 +45,26 @@ RUN echo foo \
 [expect]
 RUN echo foo \
     bar baz
+
+== should skip empty lines in a continued command ==
+RUN echo a \
+
+  && echo b
+RUN echo c \
+   
+# comment
+
+  && echo d
+CMD echo e \
+
+
+  f
+
+[expect]
+RUN echo a \
+  && echo b
+RUN echo c \
+  # comment
+  && echo d
+CMD echo e \
+  f
