@@ -244,6 +244,26 @@ fn gen_env_instruction<'a>(node: &'a EnvInstruction<'a>, context: &mut Context<'
 fn gen_env_var<'a>(node: &'a EnvVar<'a>, context: &mut Context<'a>) -> PrintItems<'a> {
   let mut items = PrintItems::new(context.arena);
   items.extend(gen_node((&node.key).into(), context));
+  // a value containing a space is written as one double-quoted string. that's
+  // done from the value as written, since its quotes and escapes decide what it
+  // means, so `'$HOME x'` has to become `"\$HOME x"` and not `"$HOME x"`
+  if let [BreakableStringComponent::String(_)] = node.value.components {
+    let raw = context.span_text(&node.value.span);
+    if raw.contains(' ') {
+      if let Some(text) = double_quote_env_value(context.arena, raw, context.escape()) {
+        items.push_sc(sc!("="));
+        items.extend(gen_text(context.arena, text));
+        return items;
+      }
+      // otherwise keep the value as it was written
+      if !raw.contains(['\n', '\r']) {
+        let is_pair = context.span_text(&Span::new(node.key.span.end, node.value.span.start)) == "=";
+        items.push_sc(if is_pair { sc!("=") } else { sc!(" ") });
+        items.extend(gen_text(context.arena, raw));
+        return items;
+      }
+    }
+  }
   items.push_sc(sc!("="));
   items.extend(gen_node((&node.value).into(), context));
   items
@@ -749,6 +769,217 @@ fn collapse_shell_whitespace<'a>(arena: &'a Arena, text: &'a str, drop_leading: 
     }
     None => &text[start..],
   }
+}
+
+/// A piece of an env value as BuildKit reads it.
+#[derive(Clone, Copy)]
+enum EnvValuePart<'a> {
+  /// A character taken literally.
+  Literal(char),
+  /// A variable expansion (`$NAME` or `${...}`), kept as written.
+  Expansion(&'a str),
+}
+
+/// Rewrites an env value as written in the Dockerfile as a single
+/// double-quoted string with the same meaning. The value is read the way
+/// BuildKit's shell lexer does: single quotes keep everything literally, double
+/// quotes keep everything except `$` expansions and the escapes `\"`, `\$` and
+/// `\\`, and outside quotes the escape character makes the next character
+/// literal. Returns `None` for a value that can't be read that way, like one
+/// with an unclosed quote, which is then kept as written.
+fn double_quote_env_value<'a>(arena: &'a Arena, raw: &'a str, escape: char) -> Option<&'a str> {
+  let is_escaped_in_double_quotes = |c: char| c == '"' || c == '$' || c == escape;
+  let mut parts = EnvValueParts::new(raw, escape);
+  let mut result = bumpalo::collections::String::with_capacity_in(raw.len() + 2, arena.bump());
+  result.push('"');
+  let mut next = parts.next();
+  while let Some(part) = next {
+    next = parts.next();
+    match part {
+      EnvValuePart::Literal(c) if c == escape => {
+        // an escape character is only taken literally in double quotes when it
+        // doesn't escape what follows it
+        result.push(escape);
+        let escapes_next = match next {
+          Some(EnvValuePart::Literal(n)) => is_escaped_in_double_quotes(n),
+          None | Some(EnvValuePart::Expansion(_)) => true,
+        };
+        if escapes_next {
+          result.push(escape);
+        }
+      }
+      EnvValuePart::Literal('$') => {
+        // a dollar sign is only literal when it can't start an expansion
+        let can_expand = match next {
+          None => false,
+          Some(EnvValuePart::Expansion(_)) => true,
+          Some(EnvValuePart::Literal(n)) => n == '{' || is_env_name_char(n) || is_special_param(n),
+        };
+        if can_expand {
+          result.push(escape);
+        }
+        result.push('$');
+      }
+      EnvValuePart::Literal(c) => {
+        if is_escaped_in_double_quotes(c) {
+          result.push(escape);
+        }
+        result.push(c);
+      }
+      EnvValuePart::Expansion(text) => {
+        // `$NAME` followed by a literal name character would read as a longer
+        // name once the quotes between them are gone
+        let is_followed_by_name_char = matches!(next, Some(EnvValuePart::Literal(n)) if is_env_name_char(n));
+        let is_name = text[1..].starts_with(|c: char| !is_special_param(c) || c == '0');
+        if is_followed_by_name_char && is_name && !text.starts_with("${") {
+          result.push_str("${");
+          result.push_str(&text[1..]);
+          result.push('}');
+        } else {
+          result.push_str(text);
+        }
+      }
+    }
+  }
+  if parts.is_invalid {
+    return None;
+  }
+  result.push('"');
+  Some(result.into_bump_str())
+}
+
+/// Reads the parts of an env value as written. Stops early and sets
+/// `is_invalid` for a value that can't be read, like one with an unclosed quote.
+struct EnvValueParts<'a> {
+  rest: &'a str,
+  escape: char,
+  quote: Option<char>,
+  is_invalid: bool,
+}
+
+impl<'a> EnvValueParts<'a> {
+  fn new(raw: &'a str, escape: char) -> Self {
+    Self {
+      rest: raw,
+      escape,
+      quote: None,
+      is_invalid: false,
+    }
+  }
+
+  /// Consumes `c`, the next character, as a literal.
+  fn take_literal(&mut self, c: char) -> EnvValuePart<'a> {
+    self.rest = &self.rest[c.len_utf8()..];
+    EnvValuePart::Literal(c)
+  }
+}
+
+impl<'a> Iterator for EnvValueParts<'a> {
+  type Item = EnvValuePart<'a>;
+
+  fn next(&mut self) -> Option<EnvValuePart<'a>> {
+    loop {
+      let text = self.rest;
+      let Some(c) = text.chars().next() else {
+        self.is_invalid |= self.quote.is_some();
+        return None;
+      };
+      // the lines of a value continued within a quote are joined
+      if c == self.escape
+        && let Some(after) = line_continuation_end(text, self.escape)
+      {
+        self.rest = after;
+        continue;
+      }
+      self.rest = &text[c.len_utf8()..];
+      let part = match (self.quote, c) {
+        (Some('\''), '\'') | (Some('"'), '"') => {
+          self.quote = None;
+          continue;
+        }
+        (Some('\''), c) => EnvValuePart::Literal(c),
+        (_, '$') => {
+          let Some((part, rest)) = read_dollar(text) else {
+            self.is_invalid = true;
+            return None;
+          };
+          self.rest = rest;
+          part
+        }
+        (Some(_), c) if c == self.escape => match self.rest.chars().next() {
+          Some(n) if n == '"' || n == '$' || n == self.escape => self.take_literal(n),
+          Some(_) => EnvValuePart::Literal(c),
+          None => continue,
+        },
+        (None, '\'' | '"') => {
+          self.quote = Some(c);
+          continue;
+        }
+        (None, c) if c == self.escape => match self.rest.chars().next() {
+          Some(n) => self.take_literal(n),
+          None => continue,
+        },
+        (_, c) => EnvValuePart::Literal(c),
+      };
+      return Some(part);
+    }
+  }
+}
+
+/// Reads the `$` at the start of `text`, returning it with the text after it.
+/// Returns `None` for a `${...}` with quotes or escapes in it, since those
+/// aren't worth reading here.
+fn read_dollar(text: &str) -> Option<(EnvValuePart<'_>, &str)> {
+  let after = &text[1..];
+  if after.starts_with('{') {
+    let mut depth = 0;
+    for (i, c) in after.char_indices() {
+      match c {
+        '{' => depth += 1,
+        '}' => {
+          depth -= 1;
+          if depth == 0 {
+            let (expansion, rest) = text.split_at(1 + i + 1);
+            return Some((EnvValuePart::Expansion(expansion), rest));
+          }
+        }
+        '\'' | '"' | '\\' | '`' | '\n' | '\r' => return None,
+        _ => {}
+      }
+    }
+    return None;
+  }
+  // like BuildKit: a run of digits, one special parameter, or a run of name
+  // characters
+  let name_len = match after.chars().next() {
+    Some(c) if c.is_numeric() => after.len() - after.trim_start_matches(char::is_numeric).len(),
+    Some(c) if is_special_param(c) => 1,
+    _ => after.len() - after.trim_start_matches(is_env_name_char).len(),
+  };
+  if name_len == 0 {
+    // a `$` that doesn't start a name is just a dollar sign
+    return Some((EnvValuePart::Literal('$'), after));
+  }
+  let (expansion, rest) = text.split_at(1 + name_len);
+  Some((EnvValuePart::Expansion(expansion), rest))
+}
+
+fn is_env_name_char(c: char) -> bool {
+  c.is_alphanumeric() || c == '_'
+}
+
+fn is_special_param(c: char) -> bool {
+  matches!(c, '@' | '*' | '#' | '?' | '-' | '$' | '!' | '0')
+}
+
+/// The input after a line continuation (the escape character, optional spaces
+/// or tabs, and a newline) at the start of `text`.
+fn line_continuation_end(text: &str, escape: char) -> Option<&str> {
+  let rest = text.strip_prefix(escape)?.trim_start_matches([' ', '\t']);
+  rest
+    .strip_prefix("\r\n")
+    .or_else(|| rest.strip_prefix('\n'))
+    .or_else(|| rest.strip_prefix('\r'))
 }
 
 fn gen_copy_flag<'a>(node: &'a CopyFlag<'a>, context: &mut Context<'a>) -> PrintItems<'a> {
