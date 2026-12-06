@@ -64,7 +64,7 @@ WORKDIR   /before
    two" three|]
 WORKDIR   /after
 
-== should drop a dangling line continuation of a touched run instruction ==
+== should join the line after an empty continuation line to a touched run instruction ==
 WORKDIR   /before
 RUN   echo   [|hi|]   \
 
@@ -72,9 +72,8 @@ WORKDIR   /after
 
 [expect]
 WORKDIR   /before
-[|RUN echo hi|]
-
-WORKDIR   /after
+[|RUN echo hi \
+WORKDIR /after|]
 
 == should format a touched run instruction with a flag ==
 WORKDIR   /before
