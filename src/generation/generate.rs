@@ -772,6 +772,7 @@ fn collapse_shell_whitespace<'a>(arena: &'a Arena, text: &'a str, drop_leading: 
 }
 
 /// A piece of an env value as BuildKit reads it.
+#[derive(Clone, Copy)]
 enum EnvValuePart<'a> {
   /// A character taken literally.
   Literal(char),
@@ -787,19 +788,23 @@ enum EnvValuePart<'a> {
 /// literal. Returns `None` for a value that can't be read that way, like one
 /// with an unclosed quote, which is then kept as written.
 fn double_quote_env_value<'a>(arena: &'a Arena, raw: &'a str, escape: char) -> Option<&'a str> {
-  let parts = read_env_value(arena, raw, escape)?;
-
   let is_escaped_in_double_quotes = |c: char| c == '"' || c == '$' || c == escape;
+  let mut parts = EnvValueParts::new(raw, escape);
   let mut result = bumpalo::collections::String::with_capacity_in(raw.len() + 2, arena.bump());
   result.push('"');
-  for (i, part) in parts.iter().enumerate() {
-    let next = parts.get(i + 1);
+  let mut next = parts.next();
+  while let Some(part) = next {
+    next = parts.next();
     match part {
-      EnvValuePart::Literal(c) if *c == escape => {
+      EnvValuePart::Literal(c) if c == escape => {
         // an escape character is only taken literally in double quotes when it
         // doesn't escape what follows it
         result.push(escape);
-        if matches!(next, None | Some(EnvValuePart::Expansion(_))) || matches!(next, Some(EnvValuePart::Literal(n)) if is_escaped_in_double_quotes(*n)) {
+        let escapes_next = match next {
+          Some(EnvValuePart::Literal(n)) => is_escaped_in_double_quotes(n),
+          None | Some(EnvValuePart::Expansion(_)) => true,
+        };
+        if escapes_next {
           result.push(escape);
         }
       }
@@ -808,7 +813,7 @@ fn double_quote_env_value<'a>(arena: &'a Arena, raw: &'a str, escape: char) -> O
         let can_expand = match next {
           None => false,
           Some(EnvValuePart::Expansion(_)) => true,
-          Some(EnvValuePart::Literal(n)) => *n == '{' || is_env_name_char(*n) || is_special_param(*n),
+          Some(EnvValuePart::Literal(n)) => n == '{' || is_env_name_char(n) || is_special_param(n),
         };
         if can_expand {
           result.push(escape);
@@ -816,15 +821,15 @@ fn double_quote_env_value<'a>(arena: &'a Arena, raw: &'a str, escape: char) -> O
         result.push('$');
       }
       EnvValuePart::Literal(c) => {
-        if is_escaped_in_double_quotes(*c) {
+        if is_escaped_in_double_quotes(c) {
           result.push(escape);
         }
-        result.push(*c);
+        result.push(c);
       }
       EnvValuePart::Expansion(text) => {
         // `$NAME` followed by a literal name character would read as a longer
         // name once the quotes between them are gone
-        let is_followed_by_name_char = matches!(next, Some(EnvValuePart::Literal(n)) if is_env_name_char(*n));
+        let is_followed_by_name_char = matches!(next, Some(EnvValuePart::Literal(n)) if is_env_name_char(n));
         let is_name = text[1..].starts_with(|c: char| !is_special_param(c) || c == '0');
         if is_followed_by_name_char && is_name && !text.starts_with("${") {
           result.push_str("${");
@@ -836,68 +841,95 @@ fn double_quote_env_value<'a>(arena: &'a Arena, raw: &'a str, escape: char) -> O
       }
     }
   }
+  if parts.is_invalid {
+    return None;
+  }
   result.push('"');
   Some(result.into_bump_str())
 }
 
-fn read_env_value<'a>(arena: &'a Arena, raw: &'a str, escape: char) -> Option<bumpalo::collections::Vec<'a, EnvValuePart<'a>>> {
-  let mut parts = bumpalo::collections::Vec::with_capacity_in(raw.len(), arena.bump());
-  let mut quote = None;
-  let mut i = 0;
-  while let Some(c) = raw[i..].chars().next() {
-    let rest = &raw[i..];
-    // the lines of a value continued within a quote are joined
-    if c == escape
-      && let Some(after) = line_continuation_end(rest, escape)
-    {
-      i = raw.len() - after.len();
-      continue;
-    }
-    i += c.len_utf8();
-    match quote {
-      Some('\'') => {
-        if c == '\'' {
-          quote = None;
-        } else {
-          parts.push(EnvValuePart::Literal(c));
-        }
-      }
-      Some(_) => match c {
-        '"' => quote = None,
-        '$' => i += push_dollar(&mut parts, rest)? - 1,
-        c if c == escape => match raw[i..].chars().next() {
-          Some(n) if n == '"' || n == '$' || n == escape => {
-            parts.push(EnvValuePart::Literal(n));
-            i += n.len_utf8();
-          }
-          Some(_) => parts.push(EnvValuePart::Literal(c)),
-          None => {}
-        },
-        c => parts.push(EnvValuePart::Literal(c)),
-      },
-      None => match c {
-        '\'' | '"' => quote = Some(c),
-        '$' => i += push_dollar(&mut parts, rest)? - 1,
-        c if c == escape => {
-          if let Some(n) = raw[i..].chars().next() {
-            parts.push(EnvValuePart::Literal(n));
-            i += n.len_utf8();
-          }
-        }
-        c => parts.push(EnvValuePart::Literal(c)),
-      },
-    }
-  }
-  if quote.is_some() {
-    return None;
-  }
-  Some(parts)
+/// Reads the parts of an env value as written. Stops early and sets
+/// `is_invalid` for a value that can't be read, like one with an unclosed quote.
+struct EnvValueParts<'a> {
+  rest: &'a str,
+  escape: char,
+  quote: Option<char>,
+  is_invalid: bool,
 }
 
-/// Pushes the `$` at the start of `text`, returning how many bytes it used.
+impl<'a> EnvValueParts<'a> {
+  fn new(raw: &'a str, escape: char) -> Self {
+    Self {
+      rest: raw,
+      escape,
+      quote: None,
+      is_invalid: false,
+    }
+  }
+
+  /// Consumes `c`, the next character, as a literal.
+  fn take_literal(&mut self, c: char) -> EnvValuePart<'a> {
+    self.rest = &self.rest[c.len_utf8()..];
+    EnvValuePart::Literal(c)
+  }
+}
+
+impl<'a> Iterator for EnvValueParts<'a> {
+  type Item = EnvValuePart<'a>;
+
+  fn next(&mut self) -> Option<EnvValuePart<'a>> {
+    loop {
+      let text = self.rest;
+      let Some(c) = text.chars().next() else {
+        self.is_invalid |= self.quote.is_some();
+        return None;
+      };
+      // the lines of a value continued within a quote are joined
+      if c == self.escape
+        && let Some(after) = line_continuation_end(text, self.escape)
+      {
+        self.rest = after;
+        continue;
+      }
+      self.rest = &text[c.len_utf8()..];
+      let part = match (self.quote, c) {
+        (Some('\''), '\'') | (Some('"'), '"') => {
+          self.quote = None;
+          continue;
+        }
+        (Some('\''), c) => EnvValuePart::Literal(c),
+        (_, '$') => {
+          let Some((part, rest)) = read_dollar(text) else {
+            self.is_invalid = true;
+            return None;
+          };
+          self.rest = rest;
+          part
+        }
+        (Some(_), c) if c == self.escape => match self.rest.chars().next() {
+          Some(n) if n == '"' || n == '$' || n == self.escape => self.take_literal(n),
+          Some(_) => EnvValuePart::Literal(c),
+          None => continue,
+        },
+        (None, '\'' | '"') => {
+          self.quote = Some(c);
+          continue;
+        }
+        (None, c) if c == self.escape => match self.rest.chars().next() {
+          Some(n) => self.take_literal(n),
+          None => continue,
+        },
+        (_, c) => EnvValuePart::Literal(c),
+      };
+      return Some(part);
+    }
+  }
+}
+
+/// Reads the `$` at the start of `text`, returning it with the text after it.
 /// Returns `None` for a `${...}` with quotes or escapes in it, since those
 /// aren't worth reading here.
-fn push_dollar<'a>(parts: &mut bumpalo::collections::Vec<'a, EnvValuePart<'a>>, text: &'a str) -> Option<usize> {
+fn read_dollar(text: &str) -> Option<(EnvValuePart<'_>, &str)> {
   let after = &text[1..];
   if after.starts_with('{') {
     let mut depth = 0;
@@ -907,9 +939,8 @@ fn push_dollar<'a>(parts: &mut bumpalo::collections::Vec<'a, EnvValuePart<'a>>, 
         '}' => {
           depth -= 1;
           if depth == 0 {
-            let len = 1 + i + 1;
-            parts.push(EnvValuePart::Expansion(&text[..len]));
-            return Some(len);
+            let (expansion, rest) = text.split_at(1 + i + 1);
+            return Some((EnvValuePart::Expansion(expansion), rest));
           }
         }
         '\'' | '"' | '\\' | '`' | '\n' | '\r' => return None,
@@ -927,11 +958,10 @@ fn push_dollar<'a>(parts: &mut bumpalo::collections::Vec<'a, EnvValuePart<'a>>, 
   };
   if name_len == 0 {
     // a `$` that doesn't start a name is just a dollar sign
-    parts.push(EnvValuePart::Literal('$'));
-    return Some(1);
+    return Some((EnvValuePart::Literal('$'), after));
   }
-  parts.push(EnvValuePart::Expansion(&text[..1 + name_len]));
-  Some(1 + name_len)
+  let (expansion, rest) = text.split_at(1 + name_len);
+  Some((EnvValuePart::Expansion(expansion), rest))
 }
 
 fn is_env_name_char(c: char) -> bool {
