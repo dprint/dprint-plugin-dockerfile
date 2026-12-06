@@ -1,0 +1,7 @@
+== should quote a value with the backtick escape character ==
+# escape=`
+ENV A='a "b" c' C='a\b c' D='a`b c' E='a` c'
+
+[expect]
+# escape=`
+ENV A="a `"b`" c" C="a\b c" D="a`b c" E="a` c"
