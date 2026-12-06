@@ -37,3 +37,59 @@ ENV MY_CAT=fluffy
 # see https://docs.docker.com/engine/reference/builder/#env
 ENV MY_DOG="Rex The Dog"
 ENV MY_CAT=fluffy
+
+== should keep escaped double quotes when quoting a value ==
+ENV X="a\"b c"
+
+[expect]
+ENV X="a\"b c"
+
+== should escape double quotes when converting a single-quoted value ==
+ENV D='a "b" c'
+
+[expect]
+ENV D="a \"b\" c"
+
+== should not interpret escape sequences in a single-quoted value ==
+ENV B='a\b c'
+
+[expect]
+ENV B="a\b c"
+
+== should not expand a variable from a single-quoted value ==
+ENV C='$HOME x'
+
+[expect]
+ENV C="\$HOME x"
+
+== should keep expanding a variable from a double-quoted value ==
+ENV C="$HOME x" D="${HOME:-/root} x"
+
+[expect]
+ENV C="$HOME x" D="${HOME:-/root} x"
+
+== should keep a variable name from running into a following literal ==
+ENV A $B'C d'
+
+[expect]
+ENV A="${B}C d"
+
+== should keep escaped characters of an unquoted value literal ==
+ENV A=a\$b\ c\"d\\e\f B=x\\\$y\ z
+
+[expect]
+ENV A="a\$b c\"d\ef" B="x\\\$y z"
+
+== should remove quotes in the space-separated form ==
+ENV K a "b" c
+ENV L a '$b' c
+
+[expect]
+ENV K="a b c"
+ENV L="a \$b c"
+
+== should keep a value with an unclosed quote as written ==
+ENV K a "b c
+
+[expect]
+ENV K a "b c
