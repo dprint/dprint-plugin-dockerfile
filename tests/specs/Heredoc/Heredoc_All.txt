@@ -87,3 +87,23 @@ EOF
 ONBUILD RUN <<EOF
 hi
 EOF
+
+== should support a delimiter that isn't an identifier ==
+COPY <<robots.txt /usr/share/
+User-agent: *
+robots.txt
+
+[expect]
+COPY <<robots.txt /usr/share/
+User-agent: *
+robots.txt
+
+== should support a tab-stripped delimiter with a dash ==
+RUN <<-END-OF-SCRIPT
+	echo hi
+	END-OF-SCRIPT
+
+[expect]
+RUN <<-END-OF-SCRIPT
+	echo hi
+	END-OF-SCRIPT

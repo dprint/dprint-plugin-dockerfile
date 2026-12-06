@@ -916,7 +916,7 @@ impl ExprKind {
 
 /// A heredoc declaration found on an instruction's first line.
 struct Heredoc<'a> {
-  /// The delimiter word (without surrounding quotes).
+  /// The delimiter word, with its shell quoting removed.
   word: &'a str,
   /// `true` for the `<<-` form, where the closing delimiter may be tab-indented.
   strip_tabs: bool,
@@ -933,59 +933,111 @@ impl Heredoc<'_> {
   }
 }
 
-/// Finds the heredoc declarations on an instruction's first line. Each
-/// whitespace-separated token is checked, mirroring BuildKit's behavior: an
-/// optional file descriptor, `<<` (or `<<-`), an optional quote, and a
-/// delimiter that starts with a letter or underscore (so shell bit-shifts like
-/// `$((1<<2))` are not mistaken for heredocs).
-fn find_heredoc_delimiters<'b, 'c>(bump: &'b Bump, first_line: &'c str) -> BumpVec<'b, Heredoc<'c>> {
-  BumpVec::from_iter_in(first_line.split_whitespace().filter_map(parse_heredoc_token), bump)
+/// Finds the heredoc declarations on an instruction's first line, mirroring
+/// BuildKit: the line is split into shell words (respecting quotes and
+/// escapes), and a word declares a heredoc when it's an optional file
+/// descriptor, `<<` (or `<<-`) and a delimiter containing no `<`. The
+/// delimiter has its quotes removed, so `<<"EOF"` and `<<'EOF'` close on `EOF`.
+fn find_heredoc_delimiters<'a>(bump: &'a Bump, first_line: &'a str) -> BumpVec<'a, Heredoc<'a>> {
+  BumpVec::from_iter_in(ShellWords { rest: first_line }.filter_map(|word| parse_heredoc_word(bump, word)), bump)
 }
 
-fn parse_heredoc_token(token: &str) -> Option<Heredoc<'_>> {
-  let rest = token.trim_start_matches(|c: char| c.is_ascii_digit());
+/// Parses one shell word as a heredoc declaration, matching BuildKit's
+/// `^(\d*)<<(-?)([^<]*)$` followed by quote removal on the delimiter.
+fn parse_heredoc_word<'a>(bump: &'a Bump, word: &'a str) -> Option<Heredoc<'a>> {
+  let rest = word.trim_start_matches(|c: char| c.is_ascii_digit());
   let rest = rest.strip_prefix("<<")?;
   let (strip_tabs, rest) = match rest.strip_prefix('-') {
     Some(rest) => (true, rest),
     None => (false, rest),
   };
-  let (quote, rest) = match rest.chars().next() {
-    Some(q @ ('\'' | '"')) => (Some(q), &rest[1..]),
-    _ => (None, rest),
-  };
-
-  // delimiter: [A-Za-z_][A-Za-z0-9_]*
-  let mut chars = rest.char_indices();
-  match chars.next() {
-    Some((_, c)) if c.is_ascii_alphabetic() || c == '_' => {}
-    _ => return None,
+  if rest.is_empty() || rest.contains('<') {
+    return None;
   }
-  let mut end = rest.len();
-  for (i, c) in chars {
-    if !(c.is_ascii_alphanumeric() || c == '_') {
-      end = i;
-      break;
-    }
+  let word = remove_shell_quotes(bump, rest)?;
+  if word.is_empty() {
+    return None;
   }
-  let word = &rest[..end];
-  let trailing = &rest[end..];
-
-  // the token must be exactly the heredoc operator (plus a balanced closing
-  // quote), otherwise it isn't a clean heredoc declaration
-  match quote {
-    Some(q) => {
-      if trailing.len() != q.len_utf8() || !trailing.starts_with(q) {
-        return None;
-      }
-    }
-    None => {
-      if !trailing.is_empty() {
-        return None;
-      }
-    }
-  }
-
   Some(Heredoc { word, strip_tabs })
+}
+
+/// Splits a line into shell words on unquoted whitespace, keeping each word's
+/// quotes and escapes as written.
+struct ShellWords<'a> {
+  rest: &'a str,
+}
+
+impl<'a> Iterator for ShellWords<'a> {
+  type Item = &'a str;
+
+  fn next(&mut self) -> Option<&'a str> {
+    let s = self.rest.trim_start();
+    if s.is_empty() {
+      self.rest = s;
+      return None;
+    }
+    let mut quote = None;
+    let mut escaped = false;
+    let mut end = s.len();
+    for (i, c) in s.char_indices() {
+      if escaped {
+        escaped = false;
+        continue;
+      }
+      match (quote, c) {
+        (Some('\''), '\'') => quote = None,
+        (Some('\''), _) => {}
+        (_, '\\') => escaped = true,
+        (Some('"'), '"') => quote = None,
+        (Some(_), _) => {}
+        (None, '\'' | '"') => quote = Some(c),
+        (None, c) if c.is_whitespace() => {
+          end = i;
+          break;
+        }
+        (None, _) => {}
+      }
+    }
+    self.rest = &s[end..];
+    Some(&s[..end])
+  }
+}
+
+/// Removes shell quoting from a word: quotes drop out, and a backslash escapes
+/// the next character outside single quotes (inside double quotes, only `"`,
+/// `\`, `$` and `` ` ``). Returns `None` if a quote is left unclosed. A word
+/// with nothing to remove borrows from the input.
+fn remove_shell_quotes<'a>(bump: &'a Bump, s: &'a str) -> Option<&'a str> {
+  if !s.contains(['\'', '"', '\\']) {
+    return Some(s);
+  }
+
+  let mut result = BumpString::with_capacity_in(s.len(), bump);
+  let mut quote = None;
+  let mut chars = s.chars().peekable();
+  while let Some(c) = chars.next() {
+    match (quote, c) {
+      (Some('\''), '\'') | (Some('"'), '"') => quote = None,
+      (Some('\''), c) => result.push(c),
+      (Some(_), '\\') => match chars.peek() {
+        Some(&next @ ('"' | '\\' | '$' | '`')) => {
+          result.push(next);
+          chars.next();
+        }
+        _ => result.push('\\'),
+      },
+      (None, '\\') => match chars.next() {
+        Some(next) => result.push(next),
+        None => result.push('\\'),
+      },
+      (None, '\'' | '"') => quote = Some(c),
+      (_, c) => result.push(c),
+    }
+  }
+  if quote.is_some() {
+    return None;
+  }
+  Some(result.into_bump_str())
 }
 
 fn component_end(component: &BreakableStringComponent) -> usize {
@@ -1283,12 +1335,20 @@ mod test {
     assert_eq!(one("RUN <<\"EOF\""), ("EOF".to_string(), false));
     assert_eq!(one("RUN python3 <<END"), ("END".to_string(), false));
     assert_eq!(one("RUN cat 2<<EOF"), ("EOF".to_string(), false));
+    assert_eq!(one("COPY <<robots.txt /usr/share/"), ("robots.txt".to_string(), false));
+    assert_eq!(one("RUN <<1EOF"), ("1EOF".to_string(), false));
+    assert_eq!(one("RUN <<E-O.F"), ("E-O.F".to_string(), false));
+    assert_eq!(one("RUN <<'my doc'"), ("my doc".to_string(), false));
+    assert_eq!(one("RUN <<E\"OF\""), ("EOF".to_string(), false));
     assert_eq!(find_heredoc_delimiters("RUN <<A <<B").len(), 2);
     // not heredocs
     assert!(find_heredoc_delimiters("RUN echo $((1<<2))").is_empty());
     assert!(find_heredoc_delimiters("RUN cat <<<EOF").is_empty());
     assert!(find_heredoc_delimiters("RUN echo a >> b").is_empty());
     assert!(find_heredoc_delimiters("RUN echo hi").is_empty());
+    assert!(find_heredoc_delimiters("RUN echo << EOF").is_empty());
+    assert!(find_heredoc_delimiters("RUN echo \"a <<EOF\"").is_empty());
+    assert!(find_heredoc_delimiters("RUN <<'EOF").is_empty());
   }
 
   #[test]
