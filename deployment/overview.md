@@ -1,6 +1,6 @@
 Formats [Dockerfiles](https://docs.docker.com/engine/reference/builder), and Containerfiles, which Podman and Buildah use.
 
-## Install and Setup
+## Install and setup
 
 In your project's directory with a dprint.json file, run:
 
@@ -10,7 +10,7 @@ dprint add dockerfile
 
 This will update your config file to have an entry for the plugin. Then optionally specify a `"dockerfile"` property to add configuration:
 
-```json
+```jsonc
 {
   "dockerfile": {
     // dockerfile config goes here
