@@ -25,7 +25,6 @@
     ],
     "configExcludes": []
   },
-  "x-overview": "Formats [Dockerfiles](https://docs.docker.com/engine/reference/builder), and Containerfiles, which Podman and Buildah use.\n\n## Install and Setup\n\nIn your project's directory with a dprint.json file, run:\n\n```shellsession\ndprint add dockerfile\n```\n\nThis will update your config file to have an entry for the plugin. Then optionally specify a `\"dockerfile\"` property to add configuration:\n\n```json\n{\n  \"dockerfile\": {\n    // dockerfile config goes here\n  },\n  \"plugins\": [\n    \"npm:@dprint/dockerfile@x.x.x\"\n  ]\n}\n```\n\n## Matched files\n\nBy default, the plugin formats files named `Dockerfile` or `Containerfile`, and files with a `.dockerfile`, `.Dockerfile`, `.containerfile` or `.Containerfile` extension (ex. `app.Dockerfile`).\n\nTo also format files like `Dockerfile.dev` or `Containerfile.prod`, add an association:\n\n```json\n{\n  \"dockerfile\": {\n    \"associations\": [\"**/Dockerfile.*\", \"**/Containerfile.*\"]\n  }\n}\n```\n",
   "x-playground": {
     "input": [
       "# syntax=docker/dockerfile:1",
