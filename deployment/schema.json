@@ -23,7 +23,13 @@
       "Dockerfile",
       "Containerfile"
     ],
-    "configExcludes": []
+    "configExcludes": [],
+    "defaultConfig": {
+      "associations": [
+        "**/Dockerfile.*",
+        "**/Containerfile.*"
+      ]
+    }
   },
   "x-playground": {
     "input": [

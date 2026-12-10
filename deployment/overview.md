@@ -25,7 +25,7 @@ This will update your config file to have an entry for the plugin. Then optional
 
 By default, the plugin formats files named `Dockerfile` or `Containerfile`, and files with a `.dockerfile`, `.Dockerfile`, `.containerfile` or `.Containerfile` extension (ex. `app.Dockerfile`).
 
-To also format files like `Dockerfile.dev` or `Containerfile.prod`, add an association:
+To also format files like `Dockerfile.dev` or `Containerfile.prod`, add an association, which `dprint init` adds for you:
 
 ```json
 {
