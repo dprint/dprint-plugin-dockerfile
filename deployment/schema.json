@@ -2,6 +2,35 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://plugins.dprint.dev/dprint/dprint-plugin-dockerfile/0.0.0/schema.json",
   "type": "object",
+  "x-plugin": {
+    "displayName": "dockerfile",
+    "description": "Dockerfile code formatter.",
+    "keywords": [
+      "docker",
+      "dockerfile",
+      "container",
+      "containerfile",
+      "podman"
+    ],
+    "configKey": "dockerfile",
+    "fileExtensions": [
+      "dockerfile",
+      "Dockerfile",
+      "containerfile",
+      "Containerfile"
+    ],
+    "fileNames": [
+      "Dockerfile",
+      "Containerfile"
+    ],
+    "configExcludes": [],
+    "defaultConfig": {
+      "associations": [
+        "**/Dockerfile.*",
+        "**/Containerfile.*"
+      ]
+    }
+  },
   "x-playground": {
     "input": [
       "# syntax=docker/dockerfile:1",
