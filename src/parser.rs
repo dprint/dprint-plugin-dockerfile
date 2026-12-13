@@ -94,9 +94,9 @@ impl<'a> Parser<'a> {
         continue;
       }
 
-      // try to parse a structured instruction; if the line can't be parsed
-      // (a bare keyword, too few arguments, trailing junk, ...), keep it
-      // verbatim so one malformed line doesn't fail the whole file
+      // try to parse a structured instruction; if it can't be parsed (a bare
+      // keyword, too few arguments, trailing junk, ...), keep it verbatim so
+      // one malformed instruction doesn't fail the whole file
       let parsed = (|| {
         let (rest, instruction) = self.parse_instruction(after_ws)?;
         let (rest, instruction) = self.maybe_consume_heredocs(instruction, rest);
@@ -109,8 +109,8 @@ impl<'a> Parser<'a> {
           input = next;
         }
         Err(_) => {
-          let (rest, line) = self.unknown_line(after_ws);
-          instructions.push(Instruction::Unknown(line));
+          let (rest, instruction) = self.unknown_instruction(after_ws);
+          instructions.push(Instruction::Unknown(instruction));
           input = rest;
         }
       }
@@ -820,18 +820,36 @@ impl<'a> Parser<'a> {
     Err(ParseErrorFailureError::new(format!("unexpected character at: {}", snippet(rest))))
   }
 
-  /// Captures the current physical line verbatim (trailing whitespace trimmed)
-  /// as a fallback for a line that couldn't be parsed, returning the input
-  /// positioned after the line's newline.
-  fn unknown_line(&self, input: &'a str) -> (&'a str, SpannedString<'a>) {
-    let line_end = match input.find(['\n', '\r']) {
-      Some(i) => &input[i..],
-      None => &input[input.len()..],
-    };
-    let content = input[..input.len() - line_end.len()].trim_end();
-    let span = Span::new(self.off(input), self.off(input) + content.len());
-    let rest = strip_newline(line_end).unwrap_or(line_end);
-    (rest, SpannedString { span, content })
+  /// Takes an instruction that couldn't be parsed as it was written (trailing
+  /// whitespace trimmed), along with the lines that continue it, since parsing
+  /// those as instructions of their own would change what BuildKit reads. Like
+  /// BuildKit, comment and blank lines don't end a continued instruction.
+  /// Returns the input positioned after the newline of the last line it takes.
+  fn unknown_instruction(&self, input: &'a str) -> (&'a str, SpannedString<'a>) {
+    let start = self.off(input);
+    let mut end = start;
+    let mut s = input;
+    let mut is_first_line = true;
+    let mut is_continued = true;
+    while is_continued && !s.is_empty() {
+      let line_end = s.find(['\n', '\r']).unwrap_or(s.len());
+      let line = &s[..line_end];
+      s = strip_newline(&s[line_end..]).unwrap_or(&s[line_end..]);
+      let text = line.trim_start_matches([' ', '\t']);
+      if is_first_line || !(text.is_empty() || text.starts_with('#')) {
+        end = self.off(line) + line.trim_end().len();
+        is_continued = ends_with_line_continuation(line, self.escape);
+      }
+      is_first_line = false;
+    }
+    let span = Span::new(start, end);
+    (
+      s,
+      SpannedString {
+        span,
+        content: &self.base[start..end],
+      },
+    )
   }
 
   /// If the just-parsed instruction's first line declares heredocs, consume
@@ -1159,6 +1177,16 @@ fn line_continuation(s: &str, escape: char) -> Option<&str> {
 fn is_line_continuation_at(text: &str, index: usize, escape: char) -> bool {
   // the escape character is ascii, which no byte of a multi-byte char is
   (index == 0 || text.as_bytes()[index - 1] != escape as u8) && line_continuation(&text[index..], escape).is_some()
+}
+
+/// Whether a line (without its line break) continues onto the next one for
+/// BuildKit: it ends in the escape character, optionally followed by spaces or
+/// tabs, which isn't itself escaped by another one before it.
+fn ends_with_line_continuation(line: &str, escape: char) -> bool {
+  match line.trim_end_matches([' ', '\t']).strip_suffix(escape) {
+    Some(before) => !before.ends_with(escape),
+    None => false,
+  }
 }
 
 /// `comment_line` = `ws* ~ comment ~ NEWLINE?`. Returns the remaining input.

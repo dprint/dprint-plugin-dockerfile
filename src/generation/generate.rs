@@ -154,6 +154,7 @@ fn gen_node<'a>(node: Node<'a>, context: &mut Context<'a>) -> PrintItems<'a> {
     Node::CopyFlag(node) => gen_copy_flag(node, context),
     Node::OwnedComment(node) => gen_comment(&node, context),
     Node::Comment(node) => gen_comment(node, context),
+    Node::Unknown(node) => gen_unknown_instruction(node, context),
   });
   context.pop_current_node();
   items
@@ -516,6 +517,30 @@ fn gen_grouped_values<'a>(values: Vec<(PrintItems<'a>, usize)>, indent_width: u3
     },
   )
   .items
+}
+
+fn gen_unknown_instruction<'a>(node: &'a SpannedString<'a>, context: &mut Context<'a>) -> PrintItems<'a> {
+  let mut items = PrintItems::new(context.arena);
+  let mut lines = node.content.lines();
+  if let Some(first_line) = lines.next() {
+    items.extend(gen_text(context.arena, first_line.trim_end()));
+  }
+  // the lines that continue it are written as they were rather than indented
+  // like the first, since their whitespace may be part of a value (ex. in a
+  // quote)
+  let mut is_ignoring_indent = false;
+  for line in lines {
+    if !is_ignoring_indent {
+      items.push_signal(Signal::StartIgnoringIndent);
+      is_ignoring_indent = true;
+    }
+    items.push_signal(Signal::NewLine);
+    items.extend(gen_text(context.arena, line.trim_end()));
+  }
+  if is_ignoring_indent {
+    items.push_signal(Signal::FinishIgnoringIndent);
+  }
+  items
 }
 
 fn gen_heredoc_instruction<'a>(node: &'a HeredocInstruction<'a>, context: &mut Context<'a>) -> PrintItems<'a> {
@@ -1028,10 +1053,12 @@ fn gen_comment<'a>(comment: &SpannedComment<'a>, context: &mut Context<'a>) -> P
 
 /// Recovers any comment inside an instruction's span that its generator didn't
 /// already emit, so comments following a line continuation are never dropped.
-/// Heredoc bodies are excluded — they are verbatim and may contain `#` lines.
+/// Heredoc bodies are excluded — they are verbatim and may contain `#` lines —
+/// and so are instructions that couldn't be parsed, which are written with
+/// their comments as they were.
 fn recover_dropped_comments<'a>(node: &Node<'a>, context: &mut Context<'a>) -> PrintItems<'a> {
   let mut items = PrintItems::new(context.arena);
-  if node.is_comment() {
+  if node.is_comment() || matches!(node, Node::Unknown(_)) {
     return items;
   }
   let span = match node {

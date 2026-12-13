@@ -404,6 +404,16 @@ FROM alpine
   EXPOSE  \
     80
 
+== should indent an instruction it can't parse but keep the lines continuing it ==
+FROM alpine
+ENV CC="$PREFIX"gcc \
+    RUNNER=qemu
+
+[expect]
+FROM alpine
+  ENV CC="$PREFIX"gcc \
+    RUNNER=qemu
+
 == should dedent a continuation before the first stage ==
   RUN foo \
         bar
