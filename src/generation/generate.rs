@@ -589,16 +589,13 @@ fn gen_breakable_string<'a>(node: &'a BreakableString<'a>, context: &mut Context
   let mut is_ignoring_indent = false;
   // lines holding only a line continuation at the end continue the instruction
   // to nothing, so they're dropped along with the continuation before them
-  let components = if use_quotes {
-    node.components
-  } else {
-    let len = node
-      .components
-      .iter()
-      .rposition(|component| !is_blank_string(component))
-      .map_or(0, |index| index + 1);
-    &node.components[..len]
-  };
+  // (BuildKit trims the whitespace at the end of an instruction anyway)
+  let len = node
+    .components
+    .iter()
+    .rposition(|component| !is_blank_string(component))
+    .map_or(0, |index| index + 1);
+  let components = &node.components[..len];
   for (i, component) in components.iter().enumerate() {
     // comments lose their leading whitespace when parsed, so align them
     // with the surrounding arguments by reusing their indentation
