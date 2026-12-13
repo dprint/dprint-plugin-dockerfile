@@ -35,6 +35,9 @@ fn detect_escape(text: &str) -> char {
       break; // a regular comment ends the directive section
     };
     let name = name.trim();
+    if value.trim().is_empty() {
+      break; // a directive needs a value, so this is a regular comment
+    }
     if name.eq_ignore_ascii_case("escape") {
       return if value.trim() == "`" { '`' } else { '\\' };
     } else if !name.eq_ignore_ascii_case("syntax") && !name.eq_ignore_ascii_case("check") {
