@@ -620,6 +620,12 @@ impl<'a> Parser<'a> {
     let Some(end) = end else {
       return Err(fail("unterminated quoted string"));
     };
+    // BuildKit drops the comment and blank lines of a continued instruction even
+    // within a quote, while the content here would keep them, so an instruction
+    // with such a quote is kept as it was instead
+    if has_dropped_line(&input[..end], self.escape) {
+      return Err(fail("quoted string with a comment or blank line"));
+    }
     let rest = &input[end..];
     let content = unquote(self.bump, &input[..end]);
     Ok((rest, self.spanned(input, rest, content)))
@@ -1187,6 +1193,21 @@ fn ends_with_line_continuation(line: &str, escape: char) -> bool {
     Some(before) => !before.ends_with(escape),
     None => false,
   }
+}
+
+/// Whether a line of the text after one ending in a line continuation is a
+/// comment or blank line, which BuildKit drops from the instruction.
+fn has_dropped_line(text: &str, escape: char) -> bool {
+  let mut is_continued = false;
+  for line in text.split('\n') {
+    let line = line.strip_suffix('\r').unwrap_or(line);
+    let line_text = line.trim_start_matches([' ', '\t']);
+    if is_continued && (line_text.is_empty() || line_text.starts_with('#')) {
+      return true;
+    }
+    is_continued = ends_with_line_continuation(line, escape);
+  }
+  false
 }
 
 /// `comment_line` = `ws* ~ comment ~ NEWLINE?`. Returns the remaining input.
