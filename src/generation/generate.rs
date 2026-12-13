@@ -587,11 +587,23 @@ fn gen_breakable_string<'a>(node: &'a BreakableString<'a>, context: &mut Context
   // indent it: that would change the value and, because the added indentation
   // is content the next parse sees, grow it on every format
   let mut is_ignoring_indent = false;
-  for (i, component) in node.components.iter().enumerate() {
+  // lines holding only a line continuation at the end continue the instruction
+  // to nothing, so they're dropped along with the continuation before them
+  let components = if use_quotes {
+    node.components
+  } else {
+    let len = node
+      .components
+      .iter()
+      .rposition(|component| !is_blank_string(component))
+      .map_or(0, |index| index + 1);
+    &node.components[..len]
+  };
+  for (i, component) in components.iter().enumerate() {
     // comments lose their leading whitespace when parsed, so align them
     // with the surrounding arguments by reusing their indentation
     if matches!(component, BreakableStringComponent::Comment(_)) {
-      let indentation = dedent(comment_indentation(node.components, i), context.dedent_width);
+      let indentation = dedent(comment_indentation(components, i), context.dedent_width);
       if !indentation.is_empty() {
         // via gen_text so a tab indent becomes a Tab signal
         items.extend(gen_text(context.arena, indentation));
@@ -603,7 +615,7 @@ fn gen_breakable_string<'a>(node: &'a BreakableString<'a>, context: &mut Context
       items.push_signal(Signal::FinishIgnoringIndent);
       is_ignoring_indent = false;
     }
-    if i < node.components.len() - 1 {
+    if i < components.len() - 1 {
       if let BreakableStringComponent::String(text) = component {
         // when the component ends inside a quote, any trailing whitespace is
         // part of the (kept) string content, so don't add a separator space
@@ -647,9 +659,14 @@ fn string_leading_whitespace<'c>(component: &'c BreakableStringComponent) -> Opt
   match component {
     // a line holding only a line continuation is written without its
     // indentation, so it has none to reuse
-    BreakableStringComponent::String(s) if !s.content.trim_start().is_empty() => Some(&s.content[..s.content.len() - s.content.trim_start().len()]),
+    BreakableStringComponent::String(s) if !is_blank_string(component) => Some(&s.content[..s.content.len() - s.content.trim_start().len()]),
     _ => None,
   }
+}
+
+/// Whether the component is the text of a line holding only a line continuation.
+fn is_blank_string(component: &BreakableStringComponent) -> bool {
+  matches!(component, BreakableStringComponent::String(s) if s.content.trim_start_matches([' ', '\t']).is_empty())
 }
 
 /// Removes up to `width` leading spaces or tabs.

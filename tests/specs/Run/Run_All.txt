@@ -104,3 +104,24 @@ RUN set -eux; \
 	# a comment
 \
 	rm -rf /var/lib/apt/lists/*
+
+== should indent a comment right before a line holding only a line continuation like the line after it ==
+RUN set -eux; \
+	apt-get update; \
+# a comment
+\
+	rm -rf /var/lib/apt/lists/*
+
+[expect]
+RUN set -eux; \
+	apt-get update; \
+	# a comment
+\
+	rm -rf /var/lib/apt/lists/*
+
+== should drop an indented line holding only a line continuation at the end of the file ==
+RUN a \
+	\
+
+[expect]
+RUN a

@@ -663,14 +663,11 @@ impl<'a> Parser<'a> {
       }
 
       let (after_content, content) = take_any_content(s, self.escape);
-      if content.is_empty() {
-        // a line holding only a line continuation (ex. a `\` spacing out the
-        // commands of a `RUN`) continues the instruction for BuildKit, so it's
-        // an empty part of the string, unless nothing follows it
-        let continues = !components.is_empty() && line_continuation(s, self.escape).is_some_and(|rest| !skip_empty_lines(rest).is_empty());
-        if !continues {
-          break;
-        }
+      // a line holding only a line continuation (ex. a `\` spacing out the
+      // commands of a `RUN`) continues the instruction for BuildKit, so it's an
+      // empty part of the string rather than its end
+      if content.is_empty() && (components.is_empty() || line_continuation(s, self.escape).is_none()) {
+        break;
       }
       let span = self.span(s, after_content);
       components.push(BreakableStringComponent::String(SpannedString { span, content }));
