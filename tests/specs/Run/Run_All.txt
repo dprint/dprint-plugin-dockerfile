@@ -68,3 +68,60 @@ RUN echo c \
   && echo d
 CMD echo e \
   f
+
+== should keep a line holding only a line continuation in a continued command ==
+RUN set -eux; \
+	\
+	apt-get update; \
+\
+	rm -rf /var/lib/apt/lists/*
+EXPOSE 80 \
+\
+  443
+
+[expect]
+RUN set -eux; \
+\
+	apt-get update; \
+\
+	rm -rf /var/lib/apt/lists/*
+EXPOSE 80 \
+\
+  443
+
+== should indent a comment like the line after a line holding only a line continuation ==
+RUN set -eux; \
+	apt-get update; \
+	\
+# a comment
+	\
+	rm -rf /var/lib/apt/lists/*
+
+[expect]
+RUN set -eux; \
+	apt-get update; \
+\
+	# a comment
+\
+	rm -rf /var/lib/apt/lists/*
+
+== should indent a comment right before a line holding only a line continuation like the line after it ==
+RUN set -eux; \
+	apt-get update; \
+# a comment
+\
+	rm -rf /var/lib/apt/lists/*
+
+[expect]
+RUN set -eux; \
+	apt-get update; \
+	# a comment
+\
+	rm -rf /var/lib/apt/lists/*
+
+== should drop an indented line holding only a line continuation at the end of the file ==
+RUN a \
+	\
+
+[expect]
+RUN a

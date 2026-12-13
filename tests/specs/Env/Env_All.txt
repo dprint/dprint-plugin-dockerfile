@@ -93,3 +93,17 @@ ENV K a "b c
 
 [expect]
 ENV K a "b c
+
+== should drop a line holding only a line continuation at the end of a quoted value ==
+ENV A b c \
+\
+
+[expect]
+ENV A="b c "
+
+== should drop an indented line holding only a line continuation at the end of a quoted value ==
+ENV A b c \
+	\
+
+[expect]
+ENV A="b c "
