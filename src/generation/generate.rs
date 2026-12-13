@@ -645,7 +645,9 @@ fn comment_indentation<'c>(components: &'c [BreakableStringComponent], index: us
 
 fn string_leading_whitespace<'c>(component: &'c BreakableStringComponent) -> Option<&'c str> {
   match component {
-    BreakableStringComponent::String(s) => Some(&s.content[..s.content.len() - s.content.trim_start().len()]),
+    // a line holding only a line continuation is written without its
+    // indentation, so it has none to reuse
+    BreakableStringComponent::String(s) if !s.content.trim_start().is_empty() => Some(&s.content[..s.content.len() - s.content.trim_start().len()]),
     _ => None,
   }
 }
