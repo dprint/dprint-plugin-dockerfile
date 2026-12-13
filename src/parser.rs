@@ -37,10 +37,10 @@ fn detect_escape(text: &str) -> char {
     let name = name.trim();
     if name.eq_ignore_ascii_case("escape") {
       return if value.trim() == "`" { '`' } else { '\\' };
-    } else if !name.eq_ignore_ascii_case("syntax") {
+    } else if !name.eq_ignore_ascii_case("syntax") && !name.eq_ignore_ascii_case("check") {
       break; // unknown directive is treated as a comment
     }
-    // otherwise another directive — keep looking
+    // otherwise another directive (`syntax` or `check`) — keep looking
   }
   '\\'
 }

@@ -28,6 +28,20 @@ RUN a `
 RUN a `
     b
 
+== should honor an escape directive after a check directive ==
+# check=error=true
+# escape=`
+FROM mcr.microsoft.com/windows/servercore
+RUN dir `
+    c:\
+
+[expect]
+# check=error=true
+# escape=`
+FROM mcr.microsoft.com/windows/servercore
+RUN dir `
+    c:\
+
 == should keep a healthcheck continuation under a backtick escape directive ==
 # escape=`
 HEALTHCHECK --interval=5m `
