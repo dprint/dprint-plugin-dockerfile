@@ -99,11 +99,17 @@ ENV A b c \
 \
 
 [expect]
-ENV A="b c "
+ENV A="b c"
 
 == should drop an indented line holding only a line continuation at the end of a quoted value ==
 ENV A b c \
 	\
 
 [expect]
-ENV A="b c "
+ENV A="b c"
+
+== should remove the whitespace before a line continuation at the end of a value ==
+ENV A b c \
+
+[expect]
+ENV A="b c"

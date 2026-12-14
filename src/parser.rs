@@ -420,10 +420,42 @@ impl<'a> Parser<'a> {
       let (rest, s) = self.parse_quoted_string(after_ws).ok()?;
       (rest, self.breakable_from_string(s))
     } else {
-      self.any_breakable(after_ws).ok()?
+      let (rest, value) = self.any_breakable(after_ws).ok()?;
+      (rest, self.trim_value_end(value))
     };
     let span = Span::new(key.span.start, value.span.end);
     Some((rest, EnvVar { span, key, value }))
+  }
+
+  /// Removes the whitespace after the text of a value written in the
+  /// space-separated form, which BuildKit trims from the end of the instruction
+  /// rather than keeping in the value (ex. `ENV PATH /bin `).
+  fn trim_value_end(&self, value: BreakableString<'a>) -> BreakableString<'a> {
+    // the lines after the last one with text hold only line continuations or
+    // comments, which add nothing to the value
+    let Some((index, text)) = value.components.iter().enumerate().rev().find_map(|(index, component)| match component {
+      BreakableStringComponent::String(s) if !s.content.trim_start_matches([' ', '\t']).is_empty() => Some((index, s)),
+      _ => None,
+    }) else {
+      return value;
+    };
+    // BuildKit trims with Go's `strings.TrimSpace`, which trims any unicode
+    // whitespace
+    let len = text.content.trim_end_matches(char::is_whitespace).len();
+    if len == text.content.len() {
+      return value;
+    }
+    let text = SpannedString {
+      span: Span::new(text.span.start, text.span.start + len),
+      content: &text.content[..len],
+    };
+    let end = if index + 1 == value.components.len() { text.span.end } else { value.span.end };
+    let mut components = BumpVec::from_iter_in(value.components.iter().cloned(), self.bump);
+    components[index] = BreakableStringComponent::String(text);
+    BreakableString {
+      span: Span::new(value.span.start, end),
+      components: components.into_bump_slice(),
+    }
   }
 
   fn env_pair(&self, input: &'a str) -> Option<(&'a str, EnvVar<'a>)> {

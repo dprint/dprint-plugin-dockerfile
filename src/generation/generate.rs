@@ -244,12 +244,13 @@ fn gen_env_instruction<'a>(node: &'a EnvInstruction<'a>, context: &mut Context<'
 fn gen_env_var<'a>(node: &'a EnvVar<'a>, context: &mut Context<'a>) -> PrintItems<'a> {
   let mut items = PrintItems::new(context.arena);
   items.extend(gen_node((&node.key).into(), context));
-  // a value containing a space is written as one double-quoted string. that's
-  // done from the value as written, since its quotes and escapes decide what it
-  // means, so `'$HOME x'` has to become `"\$HOME x"` and not `"$HOME x"`
+  // a value containing a space or tab is written as one double-quoted string
+  // (unquoted, either would split it). that's done from the value as written,
+  // since its quotes and escapes decide what it means, so `'$HOME x'` has to
+  // become `"\$HOME x"` and not `"$HOME x"`
   if let [BreakableStringComponent::String(_)] = node.value.components {
     let raw = context.span_text(&node.value.span);
-    if raw.contains(' ') {
+    if raw.contains([' ', '\t']) {
       if let Some(text) = double_quote_env_value(context.arena, raw, context.escape()) {
         items.push_sc(sc!("="));
         items.extend(gen_text(context.arena, text));
@@ -559,7 +560,7 @@ fn gen_breakable_string<'a>(node: &'a BreakableString<'a>, context: &mut Context
   let mut items = PrintItems::new(context.arena);
   let is_parent_env_var = matches!(context.parent(), Some(Node::EnvVar(_)));
   let span_text = context.span_text(&node.span);
-  let use_quotes = is_parent_env_var && span_text.contains(' ');
+  let use_quotes = is_parent_env_var && span_text.contains([' ', '\t']);
   let previous_gen_string_content = context.gen_string_content;
   context.gen_string_content = use_quotes;
 

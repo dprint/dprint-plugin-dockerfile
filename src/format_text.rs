@@ -113,6 +113,20 @@ mod test {
     assert_eq!(text, format!("FROM alpine\n{0}ENV A=1 \\\n{0}    B=2\n", indent));
   }
 
+  #[test]
+  fn removes_whitespace_after_env_value_in_space_separated_form() {
+    // the spec files can't express this well since editors strip trailing whitespace
+    let mut builder = crate::configuration::ConfigurationBuilder::new();
+    assert_eq!(format_with("ENV PATH /usr/local/bin:$PATH \n", &mut builder), "ENV PATH=/usr/local/bin:$PATH\n");
+    assert_eq!(format_with("ENV NAME John Doe \t\n", &mut builder), "ENV NAME=\"John Doe\"\n");
+    assert_eq!(format_with("ENV A b \\\n    c  \n", &mut builder), "ENV A=\"b \\\n    c\"\n");
+    assert_eq!(format_with("ENV A b c  \\\n\t\\\n", &mut builder), "ENV A=\"b c\"\n");
+    assert_eq!(format_with("ENV A b c\u{a0}\n", &mut builder), "ENV A=\"b c\"\n");
+    // a tab splits an unquoted value too, so a value with one is still quoted
+    assert_eq!(format_with("ENV A b\tc \n", &mut builder), "ENV A=\"b\tc\"\n");
+    assert_eq!(format_with("ENV A b\\\n\tc \n", &mut builder), "ENV A=\"b\\\n\tc\"\n");
+  }
+
   /// Formats the text, resolving the "already formatted" result to the input.
   fn format_with(text: &str, builder: &mut crate::configuration::ConfigurationBuilder) -> String {
     format_text(&std::path::PathBuf::from("Dockerfile"), text, &builder.build(), &ArenaPool::new())
