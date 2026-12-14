@@ -7,3 +7,35 @@ ARG   BIN_IMAGE=test/test:bin-${TEST_VERSION}
 ARG VERSION=latest
 ARG VERSION
 ARG BIN_IMAGE=test/test:bin-${TEST_VERSION}
+
+== should keep an instruction continued onto a line it doesn't parse ==
+ARG A=1 \
+    B=2
+ARG C=3 \
+# a comment
+    D=4
+RUN echo   hi
+
+[expect]
+ARG A=1 \
+    B=2
+ARG C=3 \
+# a comment
+    D=4
+RUN echo hi
+
+== should drop a line continuation after an instruction at the end of the file ==
+ARG A=1 \
+
+[expect]
+ARG A=1
+
+== should format an instruction with a blank line within a quoted value ==
+ARG   A="x \
+
+  y"
+
+[expect]
+ARG A="x \
+
+  y"

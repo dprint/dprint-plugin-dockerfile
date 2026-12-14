@@ -9,6 +9,8 @@ macro_rules! create_node_ref {
     pub enum Node<'a> {
       /// our own created comment
       OwnedComment(SpannedComment<'a>),
+      /// an instruction that couldn't be parsed, kept as it was written
+      Unknown(&'a SpannedString<'a>),
       $(
         $variant_name(&'a $node_name<'a>),
       )*
@@ -77,6 +79,7 @@ impl Node<'_> {
       StringArray(node) => node.span,
       Comment(node) => node.span,
       OwnedComment(node) => node.span,
+      Unknown(node) => node.span,
     }
   }
 
@@ -168,8 +171,7 @@ impl<'a> From<&'a Instruction<'a>> for Node<'a> {
       Healthcheck(node) => node.into(),
       Heredoc(node) => node.into(),
       Misc(node) => node.into(),
-      // a verbatim unparsed line is emitted as its raw string
-      Unknown(node) => node.into(),
+      Unknown(node) => Node::Unknown(node),
     }
   }
 }

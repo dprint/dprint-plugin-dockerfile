@@ -113,3 +113,72 @@ ENV A b c \
 
 [expect]
 ENV A="b c"
+
+== should keep an instruction with a comment within a quoted value ==
+ENV SCRIPT=" \
+  # a comment
+  echo   hi" \
+    B=1
+
+[expect]
+ENV SCRIPT=" \
+  # a comment
+  echo   hi" \
+    B=1
+
+== should join a quoted value over a blank line, which BuildKit drops ==
+ENV A="x \
+
+  y"
+
+[expect]
+ENV A="x   y"
+
+== should keep a comment within a value in the space-separated form ==
+ENV A b \
+  # a comment
+  c
+
+[expect]
+ENV A="b \
+  # a comment
+  c"
+
+== should keep a value continued over lines as written when it can't be rewritten ==
+ENV A="x ${B:-'q'} \
+
+  y"
+ENV C="a\tb ${D:-'q'} \
+  c"
+ENV E="a \"b\" ${F:-'q'} \
+  c"
+
+[expect]
+ENV A="x ${B:-'q'} \
+
+  y"
+ENV C="a\tb ${D:-'q'} \
+  c"
+ENV E="a \"b\" ${F:-'q'} \
+  c"
+
+== should keep a value with a variable's name before a line continuation as written ==
+ENV A="x $B\
+C"
+ENV D="x $\
+E"
+ENV F="x $G\
+
+H"
+ENV I="x ${J}\
+K"
+
+[expect]
+ENV A="x $B\
+C"
+ENV D="x $\
+E"
+ENV F="x $G\
+
+H"
+ENV I="x ${J}K"

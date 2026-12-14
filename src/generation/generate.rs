@@ -154,6 +154,7 @@ fn gen_node<'a>(node: Node<'a>, context: &mut Context<'a>) -> PrintItems<'a> {
     Node::CopyFlag(node) => gen_copy_flag(node, context),
     Node::OwnedComment(node) => gen_comment(&node, context),
     Node::Comment(node) => gen_comment(node, context),
+    Node::Unknown(node) => gen_unknown_instruction(node, context),
   });
   context.pop_current_node();
   items
@@ -257,12 +258,10 @@ fn gen_env_var<'a>(node: &'a EnvVar<'a>, context: &mut Context<'a>) -> PrintItem
         return items;
       }
       // otherwise keep the value as it was written
-      if !raw.contains(['\n', '\r']) {
-        let is_pair = context.span_text(&Span::new(node.key.span.end, node.value.span.start)) == "=";
-        items.push_sc(if is_pair { sc!("=") } else { sc!(" ") });
-        items.extend(gen_text(context.arena, raw));
-        return items;
-      }
+      let is_pair = context.span_text(&Span::new(node.key.span.end, node.value.span.start)) == "=";
+      items.push_sc(if is_pair { sc!("=") } else { sc!(" ") });
+      items.extend(gen_text(context.arena, raw));
+      return items;
     }
   }
   items.push_sc(sc!("="));
@@ -516,6 +515,30 @@ fn gen_grouped_values<'a>(values: Vec<(PrintItems<'a>, usize)>, indent_width: u3
     },
   )
   .items
+}
+
+fn gen_unknown_instruction<'a>(node: &'a SpannedString<'a>, context: &mut Context<'a>) -> PrintItems<'a> {
+  let mut items = PrintItems::new(context.arena);
+  let mut lines = node.content.lines();
+  if let Some(first_line) = lines.next() {
+    items.extend(gen_text(context.arena, first_line.trim_end_matches([' ', '\t'])));
+  }
+  // the lines that continue it are written as they were rather than indented
+  // like the first, since their whitespace may be part of a value (ex. in a
+  // quote)
+  let mut is_ignoring_indent = false;
+  for line in lines {
+    if !is_ignoring_indent {
+      items.push_signal(Signal::StartIgnoringIndent);
+      is_ignoring_indent = true;
+    }
+    items.push_signal(Signal::NewLine);
+    items.extend(gen_text(context.arena, line.trim_end_matches([' ', '\t'])));
+  }
+  if is_ignoring_indent {
+    items.push_signal(Signal::FinishIgnoringIndent);
+  }
+  items
 }
 
 fn gen_heredoc_instruction<'a>(node: &'a HeredocInstruction<'a>, context: &mut Context<'a>) -> PrintItems<'a> {
@@ -906,11 +929,12 @@ impl<'a> Iterator for EnvValueParts<'a> {
         self.is_invalid |= self.quote.is_some();
         return None;
       };
-      // the lines of a value continued within a quote are joined
+      // the lines of a value continued within a quote are joined, without the
+      // blank lines between them, which BuildKit drops
       if c == self.escape
         && let Some(after) = line_continuation_end(text, self.escape)
       {
-        self.rest = after;
+        self.rest = skip_blank_lines(after);
         continue;
       }
       self.rest = &text[c.len_utf8()..];
@@ -925,6 +949,14 @@ impl<'a> Iterator for EnvValueParts<'a> {
             self.is_invalid = true;
             return None;
           };
+          // BuildKit joins the lines before reading a variable's name, so a name
+          // right before a line continuation may run on into the next line, which
+          // isn't read here (the value is kept as written)
+          let is_braced = matches!(part, EnvValuePart::Expansion(expansion) if expansion.starts_with("${"));
+          if !is_braced && line_continuation_end(rest, self.escape).is_some() {
+            self.is_invalid = true;
+            return None;
+          }
           self.rest = rest;
           part
         }
@@ -997,7 +1029,20 @@ fn is_special_param(c: char) -> bool {
 /// The input after a line continuation (the escape character, optional spaces
 /// or tabs, and a newline) at the start of `text`.
 fn line_continuation_end(text: &str, escape: char) -> Option<&str> {
-  let rest = text.strip_prefix(escape)?.trim_start_matches([' ', '\t']);
+  strip_line_end(text.strip_prefix(escape)?)
+}
+
+/// The text after the blank lines at its start, if any.
+fn skip_blank_lines(mut text: &str) -> &str {
+  while let Some(rest) = strip_line_end(text) {
+    text = rest;
+  }
+  text
+}
+
+/// The text after optional spaces or tabs and a newline at its start.
+fn strip_line_end(text: &str) -> Option<&str> {
+  let rest = text.trim_start_matches([' ', '\t']);
   rest
     .strip_prefix("\r\n")
     .or_else(|| rest.strip_prefix('\n'))
@@ -1028,10 +1073,12 @@ fn gen_comment<'a>(comment: &SpannedComment<'a>, context: &mut Context<'a>) -> P
 
 /// Recovers any comment inside an instruction's span that its generator didn't
 /// already emit, so comments following a line continuation are never dropped.
-/// Heredoc bodies are excluded — they are verbatim and may contain `#` lines.
+/// Heredoc bodies are excluded — they are verbatim and may contain `#` lines —
+/// and so are instructions that couldn't be parsed, which are written with
+/// their comments as they were.
 fn recover_dropped_comments<'a>(node: &Node<'a>, context: &mut Context<'a>) -> PrintItems<'a> {
   let mut items = PrintItems::new(context.arena);
-  if node.is_comment() {
+  if node.is_comment() || matches!(node, Node::Unknown(_)) {
     return items;
   }
   let span = match node {

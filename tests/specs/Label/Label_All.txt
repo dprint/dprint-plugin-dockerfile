@@ -30,3 +30,13 @@ LABEL "com.example.vendor"="ACME Incorporated"
 
 [expect]
 LABEL "com.example.vendor"="ACME Incorporated"
+
+== should keep a label with a comment within a quoted value ==
+LABEL a="x \
+# a comment
+y"
+
+[expect]
+LABEL a="x \
+# a comment
+y"

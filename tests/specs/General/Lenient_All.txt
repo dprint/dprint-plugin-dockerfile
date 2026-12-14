@@ -31,3 +31,31 @@ FROM x y
 
 [expect]
 123 abc
+
+== should keep the lines continuing an instruction it can't parse ==
+FROM alpine
+ENV CC="$PREFIX"gcc \
+    RUNNER=qemu \
+      AR="$PREFIX"ar
+RUN echo   hi
+
+[expect]
+FROM alpine
+ENV CC="$PREFIX"gcc \
+    RUNNER=qemu \
+      AR="$PREFIX"ar
+RUN echo hi
+
+== should keep the comments and blank lines within an instruction it can't parse ==
+ENV CC="$PREFIX"gcc \
+# a comment
+
+    RUNNER=qemu
+RUN echo   hi
+
+[expect]
+ENV CC="$PREFIX"gcc \
+# a comment
+
+    RUNNER=qemu
+RUN echo hi

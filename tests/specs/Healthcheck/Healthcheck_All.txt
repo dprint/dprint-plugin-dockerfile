@@ -74,3 +74,13 @@ HEALTHCHECK --interval=30s \
 
 [expect]
 HEALTHCHECK --interval=30s NONE
+
+== should keep the exec form with a comment within a quoted value as written ==
+HEALTHCHECK   CMD ["a \
+# a comment
+ b"]
+
+[expect]
+HEALTHCHECK   CMD ["a \
+# a comment
+ b"]

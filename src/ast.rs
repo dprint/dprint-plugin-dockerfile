@@ -108,8 +108,9 @@ pub enum Instruction<'a> {
   Healthcheck(HealthcheckInstruction<'a>),
   Heredoc(HeredocInstruction<'a>),
   Misc(MiscInstruction<'a>),
-  /// A line that could not be parsed as a known instruction. It is kept
-  /// verbatim so a single malformed line never fails formatting of the file.
+  /// An instruction that could not be parsed as a known one. It is kept
+  /// verbatim, along with the lines that continue it, so a single malformed
+  /// instruction never fails formatting of the file.
   Unknown(SpannedString<'a>),
 }
 

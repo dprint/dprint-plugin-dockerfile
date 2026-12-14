@@ -5,6 +5,8 @@
 // recovered from `&str` subslices via pointer arithmetic against the original
 // input (see [`Parser::off`]). The tree is allocated in the provided arena.
 
+use std::cell::Cell;
+
 use dprint_core::formatting::bumpalo::Bump;
 use dprint_core::formatting::bumpalo::collections::String as BumpString;
 use dprint_core::formatting::bumpalo::collections::Vec as BumpVec;
@@ -17,7 +19,12 @@ type PResult<'a, T> = Result<(&'a str, T), ParseErrorFailureError>;
 /// Parses a Dockerfile from a string, allocating the tree in the arena.
 pub fn parse<'a>(text: &'a str, bump: &'a Bump) -> Result<Dockerfile<'a>, ParseErrorFailureError> {
   let escape = detect_escape(text);
-  let parser = Parser { base: text, escape, bump };
+  let parser = Parser {
+    base: text,
+    escape,
+    bump,
+    has_comment_in_quote: Cell::new(false),
+  };
   let instructions = parser.parse_dockerfile(text)?;
   Ok(Dockerfile::new(text, instructions, escape, bump))
 }
@@ -71,6 +78,11 @@ struct Parser<'a> {
   escape: char,
   /// the arena the tree is allocated in
   bump: &'a Bump,
+  /// whether a quote in the instruction being parsed has a comment line in it,
+  /// which BuildKit drops from the quote, so the instruction is kept as it was
+  /// written whichever of its forms parses (ex. an exec form falling back to a
+  /// shell form would reformat the quote)
+  has_comment_in_quote: Cell<bool>,
 }
 
 impl<'a> Parser<'a> {
@@ -94,9 +106,10 @@ impl<'a> Parser<'a> {
         continue;
       }
 
-      // try to parse a structured instruction; if the line can't be parsed
-      // (a bare keyword, too few arguments, trailing junk, ...), keep it
-      // verbatim so one malformed line doesn't fail the whole file
+      // try to parse a structured instruction; if it can't be parsed (a bare
+      // keyword, too few arguments, trailing junk, ...), keep it verbatim so
+      // one malformed instruction doesn't fail the whole file
+      self.has_comment_in_quote.set(false);
       let parsed = (|| {
         let (rest, instruction) = self.parse_instruction(after_ws)?;
         let (rest, instruction) = self.maybe_consume_heredocs(instruction, rest);
@@ -104,13 +117,13 @@ impl<'a> Parser<'a> {
         Ok::<_, ParseErrorFailureError>((next, instruction))
       })();
       match parsed {
-        Ok((next, instruction)) => {
+        Ok((next, instruction)) if !self.has_comment_in_quote.get() => {
           instructions.push(instruction);
           input = next;
         }
-        Err(_) => {
-          let (rest, line) = self.unknown_line(after_ws);
-          instructions.push(Instruction::Unknown(line));
+        _ => {
+          let (rest, instruction) = self.unknown_instruction(after_ws);
+          instructions.push(Instruction::Unknown(instruction));
           input = rest;
         }
       }
@@ -620,6 +633,13 @@ impl<'a> Parser<'a> {
     let Some(end) = end else {
       return Err(fail("unterminated quoted string"));
     };
+    // BuildKit drops the comment lines of a continued instruction even within a
+    // quote, while the content here would keep them, so an instruction with such
+    // a quote is kept as it was written
+    if has_dropped_comment_line(&input[..end], self.escape) {
+      self.has_comment_in_quote.set(true);
+      return Err(fail("quoted string with a comment line"));
+    }
     let rest = &input[end..];
     let content = unquote(self.bump, &input[..end]);
     Ok((rest, self.spanned(input, rest, content)))
@@ -812,26 +832,50 @@ impl<'a> Parser<'a> {
       // tolerate it here too so the formatter can re-discover it in the gap
       return Ok(skip_to_next_line(rest));
     }
-    if let Some(rest) = line_continuation(rest, self.escape) {
-      // a dangling line continuation (e.g. a trailing `\`) — Docker treats it as
-      // a continuation to nothing, so just drop it
-      return Ok(rest);
+    if let Some(after) = line_continuation(rest, self.escape) {
+      // a line with content after it, past any comment lines, continues the
+      // instruction onto a line that wasn't parsed as part of it (ex. `ARG A=1 \`
+      // above `B=2`)
+      let next = skip_comment_lines(after);
+      if skip_ws(next).is_empty() || empty_line(next).is_some() {
+        // a dangling line continuation (e.g. a trailing `\`) — Docker treats it as
+        // a continuation to nothing, so just drop it
+        return Ok(after);
+      }
     }
     Err(ParseErrorFailureError::new(format!("unexpected character at: {}", snippet(rest))))
   }
 
-  /// Captures the current physical line verbatim (trailing whitespace trimmed)
-  /// as a fallback for a line that couldn't be parsed, returning the input
-  /// positioned after the line's newline.
-  fn unknown_line(&self, input: &'a str) -> (&'a str, SpannedString<'a>) {
-    let line_end = match input.find(['\n', '\r']) {
-      Some(i) => &input[i..],
-      None => &input[input.len()..],
-    };
-    let content = input[..input.len() - line_end.len()].trim_end();
-    let span = Span::new(self.off(input), self.off(input) + content.len());
-    let rest = strip_newline(line_end).unwrap_or(line_end);
-    (rest, SpannedString { span, content })
+  /// Takes an instruction that couldn't be parsed as it was written (trailing
+  /// whitespace trimmed), along with the lines that continue it, since parsing
+  /// those as instructions of their own would change what BuildKit reads. Like
+  /// BuildKit, comment and blank lines don't end a continued instruction.
+  /// Returns the input positioned after the newline of the last line it takes.
+  fn unknown_instruction(&self, input: &'a str) -> (&'a str, SpannedString<'a>) {
+    let start = self.off(input);
+    let mut end = start;
+    let mut s = input;
+    let mut is_first_line = true;
+    let mut is_continued = true;
+    while is_continued && !s.is_empty() {
+      let line_end = s.find(['\n', '\r']).unwrap_or(s.len());
+      let line = &s[..line_end];
+      s = strip_newline(&s[line_end..]).unwrap_or(&s[line_end..]);
+      let text = line.trim_start_matches([' ', '\t']);
+      if is_first_line || !(text.is_empty() || text.starts_with('#')) {
+        end = self.off(line) + line.trim_end_matches([' ', '\t']).len();
+        is_continued = ends_with_line_continuation(line, self.escape);
+      }
+      is_first_line = false;
+    }
+    let span = Span::new(start, end);
+    (
+      s,
+      SpannedString {
+        span,
+        content: &self.base[start..end],
+      },
+    )
   }
 
   /// If the just-parsed instruction's first line declares heredocs, consume
@@ -1161,6 +1205,38 @@ fn is_line_continuation_at(text: &str, index: usize, escape: char) -> bool {
   (index == 0 || text.as_bytes()[index - 1] != escape as u8) && line_continuation(&text[index..], escape).is_some()
 }
 
+/// Whether a line (without its line break) continues onto the next one for
+/// BuildKit: it ends in the escape character, optionally followed by spaces or
+/// tabs, which isn't itself escaped by another one before it.
+fn ends_with_line_continuation(line: &str, escape: char) -> bool {
+  match line.trim_end_matches([' ', '\t']).strip_suffix(escape) {
+    Some(before) => !before.ends_with(escape),
+    None => false,
+  }
+}
+
+/// Whether a line of the text is a comment line that BuildKit drops from a
+/// continued instruction: one after a line ending in a line continuation, past
+/// any blank lines, which it drops too.
+fn has_dropped_comment_line(text: &str, escape: char) -> bool {
+  // most quotes are on a single line
+  if memchr::memchr(b'\n', text.as_bytes()).is_none() {
+    return false;
+  }
+  let mut is_continued = false;
+  for line in text.split('\n') {
+    let line = line.strip_suffix('\r').unwrap_or(line);
+    let line_text = line.trim_start_matches([' ', '\t']);
+    if is_continued && line_text.starts_with('#') {
+      return true;
+    }
+    if !(is_continued && line_text.is_empty()) {
+      is_continued = ends_with_line_continuation(line, escape);
+    }
+  }
+  false
+}
+
 /// `comment_line` = `ws* ~ comment ~ NEWLINE?`. Returns the remaining input.
 fn comment_line(s: &str) -> Option<&str> {
   let rest = skip_ws(s);
@@ -1178,6 +1254,14 @@ fn empty_line(s: &str) -> Option<&str> {
 /// Skips any number of empty or whitespace-only lines.
 fn skip_empty_lines(mut s: &str) -> &str {
   while let Some(rest) = empty_line(s) {
+    s = rest;
+  }
+  s
+}
+
+/// Skips any number of comment lines.
+fn skip_comment_lines(mut s: &str) -> &str {
+  while let Some(rest) = comment_line(s) {
     s = rest;
   }
   s
