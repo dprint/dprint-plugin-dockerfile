@@ -81,3 +81,13 @@ COPY a b\
 
 [expect]
 COPY a b
+
+== should not continue a line ending in an escaped backtick ==
+# escape=`
+COPY a C:\dir\ ``
+RUN echo   hi
+
+[expect]
+# escape=`
+COPY a C:\dir\ ``
+RUN echo hi

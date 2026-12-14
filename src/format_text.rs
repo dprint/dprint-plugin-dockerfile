@@ -127,6 +127,14 @@ mod test {
     assert_eq!(format_with("ENV A b\\\n\tc \n", &mut builder), "ENV A=\"b\\\n\tc\"\n");
   }
 
+  #[test]
+  fn keeps_escaped_escape_character_at_end_of_file() {
+    // the spec files can't express this since they end the text with a newline
+    let mut builder = crate::configuration::ConfigurationBuilder::new();
+    assert_eq!(format_with("COPY a C:\\\\dir\\\\", &mut builder), "COPY a C:\\\\dir\\\\\n");
+    assert_eq!(format_with("RUN echo a\\\\", &mut builder), "RUN echo a\\\\\n");
+  }
+
   /// Formats the text, resolving the "already formatted" result to the input.
   fn format_with(text: &str, builder: &mut crate::configuration::ConfigurationBuilder) -> String {
     format_text(&std::path::PathBuf::from("Dockerfile"), text, &builder.build(), &ArenaPool::new())

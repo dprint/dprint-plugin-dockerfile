@@ -125,3 +125,15 @@ RUN a \
 
 [expect]
 RUN a
+
+== should not continue a line ending in an escaped backslash ==
+RUN echo C:\\
+ENV A b
+RUN echo   a \\\
+ENV B c
+
+[expect]
+RUN echo C:\\
+ENV A=b
+RUN echo a \\\
+ENV B=c
