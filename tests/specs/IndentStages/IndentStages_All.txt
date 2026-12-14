@@ -382,6 +382,28 @@ FROM alpine
    \
      bar
 
+== should indent a tab indented line holding only a line continuation ==
+FROM alpine
+RUN foo \
+	\
+	bar
+
+[expect]
+FROM alpine
+  RUN foo \
+  \
+  	bar
+
+== should keep a line continuation right after an instruction's keyword in a stage ==
+FROM alpine
+EXPOSE \
+  80
+
+[expect]
+FROM alpine
+  EXPOSE  \
+    80
+
 == should dedent a continuation before the first stage ==
   RUN foo \
         bar
