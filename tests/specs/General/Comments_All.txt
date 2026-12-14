@@ -187,3 +187,63 @@ RUN \
     # one
     # two
     echo hi
+
+== should not read a `#` within an instruction's first line as a comment ==
+ENV COLOR #fff
+ENV   NAME   #w   x
+WORKDIR #w
+RUN   #w
+CMD #x   y
+EXPOSE #80
+USER #1000
+LABEL a #fff
+LABEL b=#fff
+ARG A=#fff
+HEALTHCHECK CMD #x
+ONBUILD RUN #x
+RUN ["#a"]
+CMD ["sh",   "#c"]
+
+[expect]
+ENV COLOR=#fff
+ENV NAME="#w   x"
+WORKDIR #w
+RUN #w
+CMD #x y
+EXPOSE #80
+USER #1000
+LABEL a=#fff
+LABEL b=#fff
+ARG A=#fff
+HEALTHCHECK CMD #x
+ONBUILD RUN #x
+RUN ["#a"]
+CMD ["sh", "#c"]
+
+== should keep a `#` at the start of a continued line as a comment ==
+RUN echo a \
+# a comment
+  echo b
+EXPOSE 80 \
+# a comment
+  443
+
+[expect]
+RUN echo a \
+  # a comment
+  echo b
+EXPOSE 80 \
+  # a comment
+  443
+
+== should keep a `#` word continued onto the next line ==
+RUN #a \
+  b
+EXPOSE #80 \
+  443
+
+[expect]
+RUN #a \
+  b
+EXPOSE #80 \
+  443

@@ -699,7 +699,9 @@ impl<'a> Parser<'a> {
     let mut s = input;
     loop {
       let after_ws = skip_ws(s);
-      if after_ws.starts_with('#') {
+      // a `#` only starts a comment at the start of a line, and anywhere else
+      // it's part of the instruction (ex. `ENV COLOR #fff`)
+      if after_ws.starts_with('#') && self.is_line_start(after_ws) {
         // comment_line — leading whitespace is stripped (matching the grammar),
         // the formatter realigns the comment later
         let line_end = match after_ws.find(['\n', '\r']) {
@@ -747,6 +749,13 @@ impl<'a> Parser<'a> {
     let span = Span::new(self.off(input), end);
     let components = components.into_bump_slice();
     Ok((s, BreakableString { span, components }))
+  }
+
+  /// Whether only spaces and tabs come before `s` on its line, which is where a
+  /// `#` starts a comment for BuildKit.
+  fn is_line_start(&self, s: &'a str) -> bool {
+    let before = self.base[..self.off(s)].trim_end_matches([' ', '\t']);
+    before.is_empty() || before.ends_with(['\n', '\r'])
   }
 
   /// Consumes one or more units of argument whitespace: insignificant spaces or
