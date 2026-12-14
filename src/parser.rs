@@ -635,7 +635,7 @@ impl<'a> Parser<'a> {
     };
     // BuildKit drops the comment lines of a continued instruction even within a
     // quote, while the content here would keep them, so an instruction with such
-    // a quote is kept as it was instead
+    // a quote is kept as it was written
     if has_dropped_comment_line(&input[..end], self.escape) {
       self.has_comment_in_quote.set(true);
       return Err(fail("quoted string with a comment line"));
@@ -1219,6 +1219,10 @@ fn ends_with_line_continuation(line: &str, escape: char) -> bool {
 /// continued instruction: one after a line ending in a line continuation, past
 /// any blank lines, which it drops too.
 fn has_dropped_comment_line(text: &str, escape: char) -> bool {
+  // most quotes are on a single line
+  if memchr::memchr(b'\n', text.as_bytes()).is_none() {
+    return false;
+  }
   let mut is_continued = false;
   for line in text.split('\n') {
     let line = line.strip_suffix('\r').unwrap_or(line);
