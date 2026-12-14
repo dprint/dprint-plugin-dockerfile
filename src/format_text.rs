@@ -135,6 +135,15 @@ mod test {
     assert_eq!(format_with("RUN echo a\\\\", &mut builder), "RUN echo a\\\\\n");
   }
 
+  #[test]
+  fn keeps_whitespace_after_escape_character_of_instruction_it_cant_parse() {
+    // BuildKit only allows spaces and tabs after the escape character of a line
+    // continuation, so a form feed ends the instruction instead, and removing it
+    // would make the next instruction part of this one
+    let mut builder = crate::configuration::ConfigurationBuilder::new();
+    assert_eq!(format_with("ENV A=\"x\"y \\\u{c}\nRUN   b\n", &mut builder), "ENV A=\"x\"y \\\u{c}\nRUN b\n");
+  }
+
   /// Formats the text, resolving the "already formatted" result to the input.
   fn format_with(text: &str, builder: &mut crate::configuration::ConfigurationBuilder) -> String {
     format_text(&std::path::PathBuf::from("Dockerfile"), text, &builder.build(), &ArenaPool::new())

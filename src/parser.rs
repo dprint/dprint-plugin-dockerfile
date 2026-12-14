@@ -833,13 +833,13 @@ impl<'a> Parser<'a> {
       return Ok(skip_to_next_line(rest));
     }
     if let Some(after) = line_continuation(rest, self.escape) {
-      // a dangling line continuation (e.g. a trailing `\`) — Docker treats it as
-      // a continuation to nothing, so just drop it. one followed by a line with
-      // content, past any comment lines (ex. `ARG A=1 \` above `B=2`),
-      // continues the instruction onto it, though, and that line wasn't parsed
-      // as part of it
+      // a line with content after it, past any comment lines, continues the
+      // instruction onto a line that wasn't parsed as part of it (ex. `ARG A=1 \`
+      // above `B=2`)
       let next = skip_comment_lines(after);
       if skip_ws(next).is_empty() || empty_line(next).is_some() {
+        // a dangling line continuation (e.g. a trailing `\`) — Docker treats it as
+        // a continuation to nothing, so just drop it
         return Ok(after);
       }
     }
@@ -863,7 +863,7 @@ impl<'a> Parser<'a> {
       s = strip_newline(&s[line_end..]).unwrap_or(&s[line_end..]);
       let text = line.trim_start_matches([' ', '\t']);
       if is_first_line || !(text.is_empty() || text.starts_with('#')) {
-        end = self.off(line) + line.trim_end().len();
+        end = self.off(line) + line.trim_end_matches([' ', '\t']).len();
         is_continued = ends_with_line_continuation(line, self.escape);
       }
       is_first_line = false;

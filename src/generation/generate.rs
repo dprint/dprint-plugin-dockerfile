@@ -523,7 +523,7 @@ fn gen_unknown_instruction<'a>(node: &'a SpannedString<'a>, context: &mut Contex
   let mut items = PrintItems::new(context.arena);
   let mut lines = node.content.lines();
   if let Some(first_line) = lines.next() {
-    items.extend(gen_text(context.arena, first_line.trim_end()));
+    items.extend(gen_text(context.arena, first_line.trim_end_matches([' ', '\t'])));
   }
   // the lines that continue it are written as they were rather than indented
   // like the first, since their whitespace may be part of a value (ex. in a
@@ -535,7 +535,7 @@ fn gen_unknown_instruction<'a>(node: &'a SpannedString<'a>, context: &mut Contex
       is_ignoring_indent = true;
     }
     items.push_signal(Signal::NewLine);
-    items.extend(gen_text(context.arena, line.trim_end()));
+    items.extend(gen_text(context.arena, line.trim_end_matches([' ', '\t'])));
   }
   if is_ignoring_indent {
     items.push_signal(Signal::FinishIgnoringIndent);
