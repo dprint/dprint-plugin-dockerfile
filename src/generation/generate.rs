@@ -258,12 +258,10 @@ fn gen_env_var<'a>(node: &'a EnvVar<'a>, context: &mut Context<'a>) -> PrintItem
         return items;
       }
       // otherwise keep the value as it was written
-      if !raw.contains(['\n', '\r']) {
-        let is_pair = context.span_text(&Span::new(node.key.span.end, node.value.span.start)) == "=";
-        items.push_sc(if is_pair { sc!("=") } else { sc!(" ") });
-        items.extend(gen_text(context.arena, raw));
-        return items;
-      }
+      let is_pair = context.span_text(&Span::new(node.key.span.end, node.value.span.start)) == "=";
+      items.push_sc(if is_pair { sc!("=") } else { sc!(" ") });
+      items.extend(gen_text(context.arena, raw));
+      return items;
     }
   }
   items.push_sc(sc!("="));

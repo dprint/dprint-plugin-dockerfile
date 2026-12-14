@@ -143,3 +143,21 @@ ENV A b \
 ENV A="b \
   # a comment
   c"
+
+== should keep a value continued over lines as written when it can't be rewritten ==
+ENV A="x ${B:-'q'} \
+
+  y"
+ENV C="a\tb ${D:-'q'} \
+  c"
+ENV E="a \"b\" ${F:-'q'} \
+  c"
+
+[expect]
+ENV A="x ${B:-'q'} \
+
+  y"
+ENV C="a\tb ${D:-'q'} \
+  c"
+ENV E="a \"b\" ${F:-'q'} \
+  c"
