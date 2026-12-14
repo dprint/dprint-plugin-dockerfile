@@ -616,8 +616,11 @@ fn gen_breakable_string<'a>(node: &'a BreakableString<'a>, context: &mut Context
     if i < components.len() - 1 {
       if let BreakableStringComponent::String(text) = component {
         // when the component ends inside a quote, any trailing whitespace is
-        // part of the (kept) string content, so don't add a separator space
-        if !use_quotes && !ends_in_quote && text.content.ends_with(" ") {
+        // part of the (kept) string content, so don't add a separator space.
+        // the instruction's own indentation isn't a separator: a line holding
+        // only a line continuation is written at the indentation of its stage,
+        // which would otherwise gain a space on the next format
+        if !use_quotes && !ends_in_quote && dedent(text.content, context.dedent_width).ends_with(' ') {
           items.push_sc(space_continuation);
         } else {
           items.push_sc(continuation);
