@@ -949,6 +949,14 @@ impl<'a> Iterator for EnvValueParts<'a> {
             self.is_invalid = true;
             return None;
           };
+          // BuildKit joins the lines before reading a variable's name, so a name
+          // right before a line continuation may run on into the next line, which
+          // isn't read here (the value is kept as written)
+          let is_braced = matches!(part, EnvValuePart::Expansion(expansion) if expansion.starts_with("${"));
+          if !is_braced && line_continuation_end(rest, self.escape).is_some() {
+            self.is_invalid = true;
+            return None;
+          }
           self.rest = rest;
           part
         }

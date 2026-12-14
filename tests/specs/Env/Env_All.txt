@@ -161,3 +161,24 @@ ENV C="a\tb ${D:-'q'} \
   c"
 ENV E="a \"b\" ${F:-'q'} \
   c"
+
+== should keep a value with a variable's name before a line continuation as written ==
+ENV A="x $B\
+C"
+ENV D="x $\
+E"
+ENV F="x $G\
+
+H"
+ENV I="x ${J}\
+K"
+
+[expect]
+ENV A="x $B\
+C"
+ENV D="x $\
+E"
+ENV F="x $G\
+
+H"
+ENV I="x ${J}K"
