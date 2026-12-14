@@ -427,23 +427,21 @@ impl<'a> Parser<'a> {
     Some((rest, EnvVar { span, key, value }))
   }
 
-  /// Removes the spaces and tabs after the text of a value written in the
+  /// Removes the whitespace after the text of a value written in the
   /// space-separated form, which BuildKit trims from the end of the instruction
   /// rather than keeping in the value (ex. `ENV PATH /bin `).
   fn trim_value_end(&self, value: BreakableString<'a>) -> BreakableString<'a> {
     // the lines after the last one with text hold only line continuations or
     // comments, which add nothing to the value
-    let Some(index) = value
-      .components
-      .iter()
-      .rposition(|component| matches!(component, BreakableStringComponent::String(s) if !s.content.trim_start_matches([' ', '\t']).is_empty()))
-    else {
+    let Some((index, text)) = value.components.iter().enumerate().rev().find_map(|(index, component)| match component {
+      BreakableStringComponent::String(s) if !s.content.trim_start_matches([' ', '\t']).is_empty() => Some((index, s)),
+      _ => None,
+    }) else {
       return value;
     };
-    let BreakableStringComponent::String(text) = &value.components[index] else {
-      return value;
-    };
-    let len = text.content.trim_end_matches([' ', '\t']).len();
+    // BuildKit trims with Go's `strings.TrimSpace`, which trims any unicode
+    // whitespace
+    let len = text.content.trim_end_matches(char::is_whitespace).len();
     if len == text.content.len() {
       return value;
     }

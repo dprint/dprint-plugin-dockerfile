@@ -121,6 +121,10 @@ mod test {
     assert_eq!(format_with("ENV NAME John Doe \t\n", &mut builder), "ENV NAME=\"John Doe\"\n");
     assert_eq!(format_with("ENV A b \\\n    c  \n", &mut builder), "ENV A=\"b \\\n    c\"\n");
     assert_eq!(format_with("ENV A b c  \\\n\t\\\n", &mut builder), "ENV A=\"b c\"\n");
+    assert_eq!(format_with("ENV A b c\u{a0}\n", &mut builder), "ENV A=\"b c\"\n");
+    // a tab splits an unquoted value too, so a value with one is still quoted
+    assert_eq!(format_with("ENV A b\tc \n", &mut builder), "ENV A=\"b\tc\"\n");
+    assert_eq!(format_with("ENV A b\\\n\tc \n", &mut builder), "ENV A=\"b\\\n\tc\"\n");
   }
 
   /// Formats the text, resolving the "already formatted" result to the input.

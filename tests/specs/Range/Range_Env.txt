@@ -99,3 +99,12 @@ WORKDIR   /after
 WORKDIR   /before
 [|ENV MY_DOG="Rex The Dog"|]
 WORKDIR   /after
+
+== should drop a line holding only a line continuation at the end of a touched env instruction ==
+FROM   a
+ENV   A [|b|] c  \
+\
+
+[expect]
+FROM   a
+[|ENV A="b c"|]
