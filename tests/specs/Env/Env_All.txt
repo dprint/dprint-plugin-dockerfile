@@ -126,15 +126,13 @@ ENV SCRIPT=" \
   echo   hi" \
     B=1
 
-== should keep an instruction with a blank line within a quoted value ==
+== should join a quoted value over a blank line, which BuildKit drops ==
 ENV A="x \
 
   y"
 
 [expect]
-ENV A="x \
-
-  y"
+ENV A="x   y"
 
 == should keep a comment within a value in the space-separated form ==
 ENV A b \

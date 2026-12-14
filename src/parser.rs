@@ -5,6 +5,8 @@
 // recovered from `&str` subslices via pointer arithmetic against the original
 // input (see [`Parser::off`]). The tree is allocated in the provided arena.
 
+use std::cell::Cell;
+
 use dprint_core::formatting::bumpalo::Bump;
 use dprint_core::formatting::bumpalo::collections::String as BumpString;
 use dprint_core::formatting::bumpalo::collections::Vec as BumpVec;
@@ -17,7 +19,12 @@ type PResult<'a, T> = Result<(&'a str, T), ParseErrorFailureError>;
 /// Parses a Dockerfile from a string, allocating the tree in the arena.
 pub fn parse<'a>(text: &'a str, bump: &'a Bump) -> Result<Dockerfile<'a>, ParseErrorFailureError> {
   let escape = detect_escape(text);
-  let parser = Parser { base: text, escape, bump };
+  let parser = Parser {
+    base: text,
+    escape,
+    bump,
+    has_comment_in_quote: Cell::new(false),
+  };
   let instructions = parser.parse_dockerfile(text)?;
   Ok(Dockerfile::new(text, instructions, escape, bump))
 }
@@ -71,6 +78,11 @@ struct Parser<'a> {
   escape: char,
   /// the arena the tree is allocated in
   bump: &'a Bump,
+  /// whether a quote in the instruction being parsed has a comment line in it,
+  /// which BuildKit drops from the quote, so the instruction is kept as it was
+  /// written whichever of its forms parses (ex. an exec form falling back to a
+  /// shell form would reformat the quote)
+  has_comment_in_quote: Cell<bool>,
 }
 
 impl<'a> Parser<'a> {
@@ -97,6 +109,7 @@ impl<'a> Parser<'a> {
       // try to parse a structured instruction; if it can't be parsed (a bare
       // keyword, too few arguments, trailing junk, ...), keep it verbatim so
       // one malformed instruction doesn't fail the whole file
+      self.has_comment_in_quote.set(false);
       let parsed = (|| {
         let (rest, instruction) = self.parse_instruction(after_ws)?;
         let (rest, instruction) = self.maybe_consume_heredocs(instruction, rest);
@@ -104,11 +117,11 @@ impl<'a> Parser<'a> {
         Ok::<_, ParseErrorFailureError>((next, instruction))
       })();
       match parsed {
-        Ok((next, instruction)) => {
+        Ok((next, instruction)) if !self.has_comment_in_quote.get() => {
           instructions.push(instruction);
           input = next;
         }
-        Err(_) => {
+        _ => {
           let (rest, instruction) = self.unknown_instruction(after_ws);
           instructions.push(Instruction::Unknown(instruction));
           input = rest;
@@ -620,11 +633,12 @@ impl<'a> Parser<'a> {
     let Some(end) = end else {
       return Err(fail("unterminated quoted string"));
     };
-    // BuildKit drops the comment and blank lines of a continued instruction even
-    // within a quote, while the content here would keep them, so an instruction
-    // with such a quote is kept as it was instead
-    if has_dropped_line(&input[..end], self.escape) {
-      return Err(fail("quoted string with a comment or blank line"));
+    // BuildKit drops the comment lines of a continued instruction even within a
+    // quote, while the content here would keep them, so an instruction with such
+    // a quote is kept as it was instead
+    if has_dropped_comment_line(&input[..end], self.escape) {
+      self.has_comment_in_quote.set(true);
+      return Err(fail("quoted string with a comment line"));
     }
     let rest = &input[end..];
     let content = unquote(self.bump, &input[..end]);
@@ -1201,17 +1215,20 @@ fn ends_with_line_continuation(line: &str, escape: char) -> bool {
   }
 }
 
-/// Whether a line of the text after one ending in a line continuation is a
-/// comment or blank line, which BuildKit drops from the instruction.
-fn has_dropped_line(text: &str, escape: char) -> bool {
+/// Whether a line of the text is a comment line that BuildKit drops from a
+/// continued instruction: one after a line ending in a line continuation, past
+/// any blank lines, which it drops too.
+fn has_dropped_comment_line(text: &str, escape: char) -> bool {
   let mut is_continued = false;
   for line in text.split('\n') {
     let line = line.strip_suffix('\r').unwrap_or(line);
     let line_text = line.trim_start_matches([' ', '\t']);
-    if is_continued && (line_text.is_empty() || line_text.starts_with('#')) {
+    if is_continued && line_text.starts_with('#') {
       return true;
     }
-    is_continued = ends_with_line_continuation(line, escape);
+    if !(is_continued && line_text.is_empty()) {
+      is_continued = ends_with_line_continuation(line, escape);
+    }
   }
   false
 }

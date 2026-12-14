@@ -90,3 +90,19 @@ ENV VERSION 1.0
 [expect]
 COPY --from=builder C:\\Windows\\System32\\vcruntime140.dll C:\\Windows\\System32\\
 ENV VERSION=1.0
+
+== should keep the exec form with a comment within a quoted value as written ==
+COPY ["a  \
+# a comment
+  b", "/dest/"]
+COPY   ["c  \
+
+  d", "/dest/"]
+
+[expect]
+COPY ["a  \
+# a comment
+  b", "/dest/"]
+COPY ["c  \
+
+  d", "/dest/"]

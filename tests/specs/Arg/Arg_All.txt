@@ -29,3 +29,13 @@ ARG A=1 \
 
 [expect]
 ARG A=1
+
+== should format an instruction with a blank line within a quoted value ==
+ARG   A="x \
+
+  y"
+
+[expect]
+ARG A="x \
+
+  y"

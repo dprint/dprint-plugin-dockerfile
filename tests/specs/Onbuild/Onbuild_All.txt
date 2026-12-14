@@ -13,3 +13,19 @@ ONBUILD  CMD   [  "echo"  ,  "hi"  ]
 
 [expect]
 ONBUILD CMD ["echo", "hi"]
+
+== should keep an instruction with a comment within a quoted value as written ==
+ONBUILD ARG A="x  \
+# a comment
+  y"
+ONBUILD ENV B="x  \
+# a comment
+  y"
+
+[expect]
+ONBUILD ARG A="x  \
+# a comment
+  y"
+ONBUILD ENV B="x  \
+# a comment
+  y"

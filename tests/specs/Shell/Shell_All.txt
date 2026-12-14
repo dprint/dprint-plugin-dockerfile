@@ -11,3 +11,15 @@ SHELL  [ "/bin/sh" ]
 
 [expect]
 SHELL ["/bin/sh"]
+
+== should keep the exec form with a comment within a quoted value as written ==
+SHELL ["sh", "-c \
+  # a comment
+    \
+    z"]
+
+[expect]
+SHELL ["sh", "-c \
+  # a comment
+    \
+    z"]

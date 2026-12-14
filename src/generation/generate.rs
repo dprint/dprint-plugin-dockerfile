@@ -931,11 +931,12 @@ impl<'a> Iterator for EnvValueParts<'a> {
         self.is_invalid |= self.quote.is_some();
         return None;
       };
-      // the lines of a value continued within a quote are joined
+      // the lines of a value continued within a quote are joined, without the
+      // blank lines between them, which BuildKit drops
       if c == self.escape
         && let Some(after) = line_continuation_end(text, self.escape)
       {
-        self.rest = after;
+        self.rest = skip_blank_lines(after);
         continue;
       }
       self.rest = &text[c.len_utf8()..];
@@ -1022,7 +1023,20 @@ fn is_special_param(c: char) -> bool {
 /// The input after a line continuation (the escape character, optional spaces
 /// or tabs, and a newline) at the start of `text`.
 fn line_continuation_end(text: &str, escape: char) -> Option<&str> {
-  let rest = text.strip_prefix(escape)?.trim_start_matches([' ', '\t']);
+  strip_line_end(text.strip_prefix(escape)?)
+}
+
+/// The text after the blank lines at its start, if any.
+fn skip_blank_lines(mut text: &str) -> &str {
+  while let Some(rest) = strip_line_end(text) {
+    text = rest;
+  }
+  text
+}
+
+/// The text after optional spaces or tabs and a newline at its start.
+fn strip_line_end(text: &str) -> Option<&str> {
+  let rest = text.trim_start_matches([' ', '\t']);
   rest
     .strip_prefix("\r\n")
     .or_else(|| rest.strip_prefix('\n'))
