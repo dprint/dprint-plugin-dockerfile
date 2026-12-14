@@ -818,10 +818,16 @@ impl<'a> Parser<'a> {
       // tolerate it here too so the formatter can re-discover it in the gap
       return Ok(skip_to_next_line(rest));
     }
-    if let Some(rest) = line_continuation(rest, self.escape) {
+    if let Some(after) = line_continuation(rest, self.escape) {
       // a dangling line continuation (e.g. a trailing `\`) — Docker treats it as
-      // a continuation to nothing, so just drop it
-      return Ok(rest);
+      // a continuation to nothing, so just drop it. one followed by a line with
+      // content, past any comment lines (ex. `ARG A=1 \` above `B=2`),
+      // continues the instruction onto it, though, and that line wasn't parsed
+      // as part of it
+      let next = skip_comment_lines(after);
+      if skip_ws(next).is_empty() || empty_line(next).is_some() {
+        return Ok(after);
+      }
     }
     Err(ParseErrorFailureError::new(format!("unexpected character at: {}", snippet(rest))))
   }
@@ -1227,6 +1233,14 @@ fn empty_line(s: &str) -> Option<&str> {
 /// Skips any number of empty or whitespace-only lines.
 fn skip_empty_lines(mut s: &str) -> &str {
   while let Some(rest) = empty_line(s) {
+    s = rest;
+  }
+  s
+}
+
+/// Skips any number of comment lines.
+fn skip_comment_lines(mut s: &str) -> &str {
+  while let Some(rest) = comment_line(s) {
     s = rest;
   }
   s
