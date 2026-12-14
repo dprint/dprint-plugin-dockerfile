@@ -778,7 +778,7 @@ impl<'a> Parser<'a> {
   fn any_whitespace(&self, input: &'a str) -> PResult<'a, &'a str> {
     let mut end = input.len();
     for (i, c) in input.char_indices() {
-      if is_ws(c) || is_newline_char(c) || (c == self.escape && line_continuation(&input[i..], self.escape).is_some()) {
+      if is_ws(c) || is_newline_char(c) || (c == self.escape && is_line_continuation_at(input, i, self.escape)) {
         end = i;
         break;
       }
@@ -1152,6 +1152,15 @@ fn line_continuation(s: &str, escape: char) -> Option<&str> {
   }
 }
 
+/// Whether the escape character at `index` of the text starts a line
+/// continuation. Like BuildKit, one right after another escape character
+/// doesn't, so a line ending in an escaped one (ex. `COPY a C:\\dir\\`) ends
+/// the instruction.
+fn is_line_continuation_at(text: &str, index: usize, escape: char) -> bool {
+  // the escape character is ascii, which no byte of a multi-byte char is
+  (index == 0 || text.as_bytes()[index - 1] != escape as u8) && line_continuation(&text[index..], escape).is_some()
+}
+
 /// `comment_line` = `ws* ~ comment ~ NEWLINE?`. Returns the remaining input.
 fn comment_line(s: &str) -> Option<&str> {
   let rest = skip_ws(s);
@@ -1182,7 +1191,7 @@ fn take_any_content(s: &str, escape: char) -> (&str, &str) {
   let mut start = 0;
   while let Some(pos) = memchr::memchr3(b'\n', b'\r', escape as u8, &bytes[start..]) {
     let i = start + pos;
-    if bytes[i] != escape as u8 || line_continuation(&s[i..], escape).is_some() {
+    if bytes[i] != escape as u8 || is_line_continuation_at(s, i, escape) {
       return (&s[i..], &s[..i]);
     }
     start = i + 1;

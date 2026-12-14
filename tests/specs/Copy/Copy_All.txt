@@ -80,3 +80,13 @@ COPY foo \
      # comment two
      bar \
      /dest
+
+== should not continue a line ending in an escaped backslash ==
+COPY --from=builder \
+	C:\\Windows\\System32\\vcruntime140.dll \
+	C:\\Windows\\System32\\
+ENV VERSION 1.0
+
+[expect]
+COPY --from=builder C:\\Windows\\System32\\vcruntime140.dll C:\\Windows\\System32\\
+ENV VERSION=1.0
